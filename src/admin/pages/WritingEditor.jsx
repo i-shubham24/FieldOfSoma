@@ -7,9 +7,10 @@ import { CircleIcon } from '@phosphor-icons/react/dist/csr/Circle'
 import { articles as siteArticles } from '../../content/articles'
 import PhotoPicker from '../PhotoPicker'
 import SearchPreview from '../SearchPreview'
+import { fieldNotesCount } from '../stats'
 import { useAdminData } from '../store'
 import useAdminTitle from '../useAdminTitle'
-import { AutoTextarea, button, CharCount, field, label, Notice, panel, SampleNote, Segmented, Tag, Toggle } from '../ui'
+import { AdminSelect, AutoTextarea, button, CharCount, field, label, Notice, panel, SampleNote, Segmented, Tag, Toggle } from '../ui'
 import { slugify, todayIso } from '../util'
 import NotFound from './NotFound'
 import { readingTime, wordCount } from './WritingList'
@@ -60,7 +61,7 @@ export default function WritingEditor() {
 }
 
 function Editor({ id }) {
-  const { data, add, patch, remove, log } = useAdminData()
+  const { data, add, patch, remove, log, live, site, whenSaved } = useAdminData()
   const navigate = useNavigate()
   const location = useLocation()
   const isNew = id === 'new'
@@ -83,6 +84,13 @@ function Editor({ id }) {
     return () => window.removeEventListener('beforeunload', warn)
   }, [dirty])
 
+  // A new piece saved with "Send to Field Notes" on is sent once it has its own page
+  useEffect(() => {
+    if (!location.state?.sendNotes || !saved || saved.sentToNotes) return
+    navigate(location.pathname, { replace: true, state: { notice: location.state.notice } })
+    sendToFieldNotes(saved)
+  }, [])
+
   const update = (key, value) => {
     setForm((current) => ({ ...current, [key]: value }))
     setNotice(null)
@@ -90,7 +98,7 @@ function Editor({ id }) {
   const set = (key) => (event) => update(key, event.target.value)
 
   const topics = [...new Set([...BASE_TOPICS, ...data.writing.map((w) => w.topic)])]
-  const subscribers = (data.members?.filter((m) => m.fieldNotes).length ?? 0) + data.messages.filter((m) => m.kind === 'notes').length
+  const subscribers = fieldNotesCount(data, site, live)
   const paragraphs = form.body.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean)
   const checks = [
     ['A title', Boolean(form.title.trim())],
@@ -116,7 +124,7 @@ function Editor({ id }) {
     }
     if (record.status === 'Published') {
       if (!record.date) record.date = todayIso()
-      if (record.sendToNotes && !record.sentToNotes) {
+      if (record.sendToNotes && !record.sentToNotes && !live) {
         record = { ...record, sentToNotes: true, sendToNotes: false }
         messages.push(`Sent to ${subscribers} Field Notes readers.`)
         log(`Sent "${record.title}" to Field Notes`)
@@ -129,12 +137,35 @@ function Editor({ id }) {
     if (isNew) {
       add('writing', { ...record, id: slug })
       log(`Added the piece "${record.title}"`)
-      navigate(`/admin/writing/${slug}`, { replace: true, state: { notice: { tone, text } } })
+      const sendNotes = live && record.status === 'Published' && record.sendToNotes && !record.sentToNotes
+      navigate(`/admin/writing/${slug}`, { replace: true, state: { notice: { tone, text }, sendNotes } })
       return
     }
     patch('writing', id, record)
     log(`Saved the piece "${record.title}"`)
     setNotice({ tone, text })
+    if (live && record.status === 'Published' && record.sendToNotes && !record.sentToNotes) sendToFieldNotes(record)
+  }
+
+  // Live admin: the server sends it through Buttondown once the piece is saved
+  const sendToFieldNotes = async (record) => {
+    setNotice({ tone: 'moss', text: 'Saved. Sending to Field Notes...' })
+    try {
+      if (!(await whenSaved())) throw new Error('The piece has not finished saving. Please try again.')
+      const res = await fetch('/api/admin/notes/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: record.id || id }),
+      })
+      const body = await res.json().catch(() => ({}))
+      if (!res.ok || !body.ok) throw new Error(body.error || 'Field Notes could not be sent. Please try again.')
+      setForm((current) => ({ ...current, sentToNotes: true, sendToNotes: false }))
+      patch('writing', record.id || id, { sentToNotes: true, sendToNotes: false })
+      log(`Sent "${record.title}" to Field Notes`)
+      setNotice({ tone: 'moss', text: `Saved and sent to ${subscribers} Field Notes readers.` })
+    } catch (error) {
+      setNotice({ tone: 'warn', text: `Saved, but not sent: ${error.message}` })
+    }
   }
 
   const deletePiece = () => {
@@ -249,11 +280,11 @@ function Editor({ id }) {
                 <label htmlFor="piece-topic" className={label}>
                   Topic
                 </label>
-                <select id="piece-topic" value={form.topic} onChange={set('topic')} className={`${field} h-11`}>
+                <AdminSelect id="piece-topic" value={form.topic} onChange={set('topic')} className="h-11">
                   {topics.map((t) => (
                     <option key={t}>{t}</option>
                   ))}
-                </select>
+                </AdminSelect>
               </div>
               <div className="flex flex-col gap-2">
                 <label htmlFor="piece-date" className={label}>

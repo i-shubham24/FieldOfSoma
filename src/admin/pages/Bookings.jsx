@@ -8,7 +8,7 @@ import { WhatsappLogoIcon } from '@phosphor-icons/react/dist/csr/WhatsappLogo'
 import { ADMIN_EMAIL, PRACTICES } from '../sampleData'
 import { useAdminData } from '../store'
 import useAdminTitle from '../useAdminTitle'
-import { button, field, FieldError, label, Notice, PageHeader, panel, SampleNote, StatCard, Tag, Toggle } from '../ui'
+import { AdminSelect, button, field, FieldError, label, Notice, PageHeader, panel, SampleNote, StatCard, Tag, Toggle } from '../ui'
 import { formatDate, formatTime, gmailCompose, newId, todayIso } from '../util'
 
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
@@ -215,8 +215,8 @@ function WeeklyClasses() {
       </div>
 
       <div className={`${panel} relative overflow-x-auto`}>
-        <table className="w-full min-w-[700px] border-collapse text-[0.875rem]">
-          <thead>
+        <table className="w-full border-collapse text-[0.875rem] max-md:block md:min-w-[700px]">
+          <thead className="max-md:hidden">
             <tr className="text-left text-[0.75rem] tracking-[0.06em] text-soma-clay-deep uppercase">
               <th scope="col" className="border-b border-[#E4DCCF] px-4 py-3 font-semibold">Day</th>
               <th scope="col" className="border-b border-[#E4DCCF] px-2 py-3 font-semibold">Time</th>
@@ -228,39 +228,42 @@ function WeeklyClasses() {
               </th>
             </tr>
           </thead>
-          <tbody>
+          <tbody className="max-md:flex max-md:flex-col max-md:gap-3 max-md:p-3">
             {rows.map((row) => {
               const name = `${row.title} on ${row.day}`
               return (
-                <tr key={row.id}>
-                  <td className="border-b border-[#EDE6DA] px-4 py-2">
-                    <select aria-label={`Day for ${name}`} value={row.day} onChange={(e) => change(row.id, { day: e.target.value })} className={`${field} h-10`}>
+                <tr key={row.id} className="max-md:grid max-md:grid-cols-2 max-md:items-center max-md:gap-2.5 max-md:rounded-[2px] max-md:border max-md:border-[#EDE6DA] max-md:p-3">
+                  <td className="border-b border-[#EDE6DA] px-4 py-2 max-md:border-0 max-md:p-0">
+                    <AdminSelect ariaLabel={`Day for ${name}`} value={row.day} onChange={(e) => change(row.id, { day: e.target.value })} className="h-10">
                       {DAYS.map((d) => (
                         <option key={d}>{d}</option>
                       ))}
-                    </select>
+                    </AdminSelect>
                   </td>
-                  <td className="border-b border-[#EDE6DA] px-2 py-2">
-                    <input aria-label={`Time for ${name}`} type="time" step="900" value={row.time} onChange={(e) => change(row.id, { time: e.target.value })} className={`${field} h-10 w-[120px]`} />
+                  <td className="border-b border-[#EDE6DA] px-2 py-2 max-md:border-0 max-md:p-0">
+                    <input aria-label={`Time for ${name}`} type="time" step="900" value={row.time} onChange={(e) => change(row.id, { time: e.target.value })} className={`${field} h-10 w-full md:w-[120px]`} />
                   </td>
-                  <td className="border-b border-[#EDE6DA] px-2 py-2">
-                    <select aria-label={`Practice for ${name}`} value={row.title} onChange={(e) => change(row.id, { title: e.target.value })} className={`${field} h-10`}>
+                  <td className="border-b border-[#EDE6DA] px-2 py-2 max-md:col-span-2 max-md:border-0 max-md:p-0">
+                    <AdminSelect ariaLabel={`Practice for ${name}`} value={row.title} onChange={(e) => change(row.id, { title: e.target.value })} className="h-10">
                       {PRACTICES.map((p) => (
                         <option key={p}>{p}</option>
                       ))}
-                    </select>
+                    </AdminSelect>
                   </td>
-                  <td className="border-b border-[#EDE6DA] px-2 py-2">
-                    <select aria-label={`Format for ${name}`} value={row.format} onChange={(e) => change(row.id, { format: e.target.value })} className={`${field} h-10`}>
+                  <td className="border-b border-[#EDE6DA] px-2 py-2 max-md:border-0 max-md:p-0">
+                    <AdminSelect ariaLabel={`Format for ${name}`} value={row.format} onChange={(e) => change(row.id, { format: e.target.value })} className="h-10">
                       {[...new Set([...FORMATS, row.format])].map((f) => (
                         <option key={f}>{f}</option>
                       ))}
-                    </select>
+                    </AdminSelect>
                   </td>
-                  <td className="border-b border-[#EDE6DA] px-2 py-2">
-                    <Toggle checked={row.onSite} onChange={(on) => change(row.id, { onSite: on })} label={`Show ${name} on the site`} />
+                  <td className="border-b border-[#EDE6DA] px-2 py-2 max-md:border-0 max-md:p-0">
+                    <span className="flex items-center gap-2">
+                      <Toggle checked={row.onSite} onChange={(on) => change(row.id, { onSite: on })} label={`Show ${name} on the site`} />
+                      <span aria-hidden="true" className="text-[0.8125rem] text-soma-clay-deep md:hidden">On the site</span>
+                    </span>
                   </td>
-                  <td className="border-b border-[#EDE6DA] px-4 py-2">
+                  <td className="border-b border-[#EDE6DA] px-4 py-2 max-md:col-span-2 max-md:border-0 max-md:border-t max-md:border-t-[#EDE6DA] max-md:p-0 max-md:pt-1">
                     <button
                       type="button"
                       onClick={() => {
@@ -268,17 +271,18 @@ function WeeklyClasses() {
                         log(`Removed the ${row.title} class on ${row.day}`)
                       }}
                       aria-label={`Remove ${name}`}
-                      className="flex h-10 w-9 cursor-pointer items-center justify-center text-soma-clay-deep hover:text-[#8E3519]"
+                      className="flex h-10 w-9 cursor-pointer items-center justify-center gap-1.5 text-soma-clay-deep hover:text-[#8E3519] max-md:ml-auto max-md:h-11 max-md:w-auto max-md:px-2 max-md:text-[0.8125rem]"
                     >
                       <TrashIcon size={16} aria-hidden="true" />
+                      <span aria-hidden="true" className="md:hidden">Remove</span>
                     </button>
                   </td>
                 </tr>
               )
             })}
             {rows.length === 0 ? (
-              <tr>
-                <td colSpan={6} className="px-4 py-8 text-center text-soma-clay-deep">
+              <tr className="max-md:block">
+                <td colSpan={6} className="px-4 py-8 text-center text-soma-clay-deep max-md:block">
                   No weekly classes. Add one above.
                 </td>
               </tr>

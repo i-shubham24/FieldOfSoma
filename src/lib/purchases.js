@@ -54,8 +54,10 @@ export function getAccessTokenForClass(classId) {
 }
 
 // Saves a paid order, unlocks its classes in the UI, and stores its signed server entitlement token.
+// Signing in again on the same device replaces the order rather than adding it twice.
 export function recordOrder(order) {
-  write(ORDERS_KEY, [order, ...getOrders()])
+  if (!Array.isArray(order.classIds)) order = { ...order, classIds: (order.items || []).map((item) => item.id).filter(Boolean) }
+  write(ORDERS_KEY, [order, ...getOrders().filter((o) => o.id !== order.id)])
   const owned = getPurchasedClasses()
   write(PURCHASES_KEY, [...owned, ...order.classIds.filter((id) => !owned.includes(id))])
   if (order.accessToken) {

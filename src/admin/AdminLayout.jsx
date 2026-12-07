@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { ArrowSquareOutIcon } from '@phosphor-icons/react/dist/csr/ArrowSquareOut'
 import { BellIcon } from '@phosphor-icons/react/dist/csr/Bell'
 import { CalendarBlankIcon } from '@phosphor-icons/react/dist/csr/CalendarBlank'
@@ -16,9 +16,9 @@ import { TrayIcon } from '@phosphor-icons/react/dist/csr/Tray'
 import { XIcon } from '@phosphor-icons/react/dist/csr/X'
 import Wordmark from '../components/layout/Wordmark'
 import { KIND_LABEL } from './sampleData'
-import { isSignedIn, signOut } from './session'
+import { signOut } from './session'
 import { findPhoto, useAdminData } from './store'
-import { AdminPhoto, SampleNote, Tag } from './ui'
+import { AdminPhoto, SampleNote, Tag, button } from './ui'
 import { rupees } from './util'
 
 function navFor(data) {
@@ -248,16 +248,60 @@ function GlobalSearch() {
   )
 }
 
+// Shows whether changes are saved, and offers to put them on the website
+function SaveStatus() {
+  const { live, saveState, saveError } = useAdminData()
+  if (!live) return null
+  if (saveState === 'failed') return <Tag tone="warn">{saveError ? `Not saved: ${saveError}` : 'Not saved yet, trying again'}</Tag>
+  return (
+    <span className="hidden text-[0.8125rem] text-soma-clay-deep sm:inline" role="status">
+      {saveState === 'saving' ? 'Saving...' : 'All changes saved'}
+    </span>
+  )
+}
+
+function PublishButton() {
+  const { live, unpublished, publish } = useAdminData()
+  const [state, setState] = useState({ busy: false, note: '' })
+  if (!live || (!unpublished && !state.note)) return null
+
+  const onPublish = async () => {
+    setState({ busy: true, note: '' })
+    try {
+      const result = await publish()
+      setState({ busy: false, note: result.rebuilding ? 'The website is updating. It takes about two minutes.' : 'Prices are updated.' })
+    } catch (error) {
+      setState({ busy: false, note: error.message })
+    }
+  }
+
+  return (
+    <div className="flex items-center gap-2">
+      {state.note ? (
+        <span className="max-w-[24ch] text-[0.8125rem] leading-snug text-soma-clay-deep" role="status">
+          {state.note}
+        </span>
+      ) : null}
+      {unpublished ? (
+        <button type="button" onClick={onPublish} disabled={state.busy} className={`${button.primary} h-11 whitespace-nowrap`}>
+          {state.busy ? 'Updating...' : 'Update the website'}
+        </button>
+      ) : null}
+    </div>
+  )
+}
+
 function TopBar() {
-  const { data, saveFailed } = useAdminData()
+  const { data } = useAdminData()
   const unread = data.messages.some((m) => m.status === 'New')
 
   return (
     <div className="border-b border-[#E4DCCF]">
       <div className="mx-auto flex w-full max-w-[1320px] flex-wrap items-center gap-3 px-5 py-3 sm:px-8 lg:px-10">
         <GlobalSearch />
-        <div className="ml-auto flex items-center gap-2">
-          {saveFailed ? <Tag tone="warn">Not saved: browser storage is full</Tag> : null}
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+          <SaveStatus />
+          <PublishButton />
           {/* Each page header also shows this, so phones skip it here to give search room. */}
           <span className="hidden sm:inline-flex">
             <SampleNote />
@@ -305,11 +349,9 @@ export default function AdminLayout() {
     return () => window.removeEventListener('keydown', onKey)
   }, [menuOpen])
 
-  if (!isSignedIn()) return <Navigate to="/admin/login" replace />
-
-  const handleSignOut = () => {
-    signOut()
-    navigate('/admin/login')
+  const handleSignOut = async () => {
+    await signOut()
+    navigate('/admin/login', { replace: true })
   }
 
   return (

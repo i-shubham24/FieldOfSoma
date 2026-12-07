@@ -1,66 +1,64 @@
 import { getCollection, isDbConnected } from '../config/db.js'
+import { isProduction } from '../middleware/auth.js'
 import { seedData } from '../../src/admin/sampleData.js'
 
+// The website's own content (classes, writing, testimonials, schedule, photos, profile and
+// policies). Safe for the live database: it is what the site already shows, so the admin
+// starts from the real site. Each part is added only when its collection is empty.
+const SITE_CONTENT = ['classes', 'writing', 'testimonials', 'schedule', 'photos']
+
+// Made-up people, orders and messages that only show how the admin screens look.
+// These never go into a production database.
+const SAMPLE_RECORDS = { messages: 'messages', sessions: 'bookings', orders: 'orders', members: 'members', reviews: 'reviews', collaborations: 'collaborations', promos: 'promos' }
+
+async function fillIfEmpty(collection, items, report) {
+  const col = getCollection(collection)
+  if (!col || !Array.isArray(items) || !items.length) return
+  if ((await col.countDocuments()) > 0) return
+  await col.insertMany(items.map((item) => ({ ...item, createdAt: item.createdAt || new Date().toISOString() })))
+  report.push(`${items.length} ${collection}`)
+}
+
+export async function seedSiteContent() {
+  if (!isDbConnected()) return []
+  const data = seedData()
+  const report = []
+  for (const name of SITE_CONTENT) await fillIfEmpty(name, data[name], report)
+
+  const settings = getCollection('settings')
+  const existing = await settings.findOne({ _id: 'singleton' })
+  if (!existing?.profile || !existing?.settings) {
+    await settings.updateOne(
+      { _id: 'singleton' },
+      {
+        $setOnInsert: { activity: [] },
+        $set: { ...(existing?.profile ? {} : { profile: data.profile }), ...(existing?.settings ? {} : { settings: data.settings }) },
+      },
+      { upsert: true },
+    )
+    report.push('profile and settings')
+  }
+  return report
+}
+
+export async function seedSampleRecords() {
+  if (!isDbConnected() || isProduction()) return []
+  const data = seedData()
+  const report = []
+  // Spread the sample orders over the last few weeks, so the dashboard chart has a shape
+  const day = 24 * 60 * 60 * 1000
+  data.orders = (data.orders || []).map((order, index) => ({ ...order, createdAt: new Date(Date.now() - index * 3 * day).toISOString() }))
+  for (const [name, collection] of Object.entries(SAMPLE_RECORDS)) await fillIfEmpty(collection, data[name], report)
+  return report
+}
+
+// Local development: the site's content, plus sample records unless SEED_SAMPLE_DATA=false
 export async function seedDatabaseIfEmpty() {
-  if (!isDbConnected()) return
-
+  if (!isDbConnected() || isProduction()) return
   try {
-    const data = seedData()
-
-    // 1. Messages / Inquiries
-    const messagesCol = getCollection('messages')
-    if (messagesCol && (await messagesCol.countDocuments()) === 0) {
-      await messagesCol.insertMany(data.messages)
-      console.log(`[Seed] Seeded ${data.messages.length} messages into MongoDB`)
-    }
-
-    // 2. Bookings / Sessions
-    const bookingsCol = getCollection('bookings')
-    if (bookingsCol && (await bookingsCol.countDocuments()) === 0) {
-      await bookingsCol.insertMany(data.sessions)
-      console.log(`[Seed] Seeded ${data.sessions.length} bookings into MongoDB`)
-    }
-
-    // 3. Recorded Classes
-    const classesCol = getCollection('classes')
-    if (classesCol && (await classesCol.countDocuments()) === 0) {
-      await classesCol.insertMany(data.classes)
-      console.log(`[Seed] Seeded ${data.classes.length} classes into MongoDB`)
-    }
-
-    // 4. Orders
-    const ordersCol = getCollection('orders')
-    if (ordersCol && (await ordersCol.countDocuments()) === 0) {
-      await ordersCol.insertMany(data.orders)
-      console.log(`[Seed] Seeded ${data.orders.length} orders into MongoDB`)
-    }
-
-    // 5. Reviews / Testimonials
-    const reviewsCol = getCollection('reviews')
-    if (reviewsCol && (await reviewsCol.countDocuments()) === 0) {
-      await reviewsCol.insertMany(data.reviews)
-      console.log(`[Seed] Seeded ${data.reviews.length} reviews into MongoDB`)
-    }
-
-    // 6. Writing Notes & Essays
-    const writingCol = getCollection('writing')
-    if (writingCol && (await writingCol.countDocuments()) === 0) {
-      await writingCol.insertMany(data.writing)
-      console.log(`[Seed] Seeded ${data.writing.length} writing notes into MongoDB`)
-    }
-
-    // 7. Settings & Profile singleton
-    const settingsCol = getCollection('settings')
-    if (settingsCol && (await settingsCol.countDocuments()) === 0) {
-      await settingsCol.insertOne({
-        _id: 'singleton',
-        profile: data.profile,
-        settings: data.settings,
-        activity: data.activity,
-      })
-      console.log('[Seed] Seeded profile and settings into MongoDB')
-    }
+    const report = [...(await seedSiteContent()), ...(process.env.SEED_SAMPLE_DATA === 'false' ? [] : await seedSampleRecords())]
+    if (report.length) console.log(`[Seed] Added ${report.join(', ')}`)
   } catch (error) {
-    console.warn(`[Seed Warning] Could not seed database: ${error.message}`)
+    console.warn(`[Seed] Could not seed: ${error.message}`)
   }
 }

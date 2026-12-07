@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { CaretRightIcon } from '@phosphor-icons/react/dist/csr/CaretRight'
 import { PlusIcon } from '@phosphor-icons/react/dist/csr/Plus'
-import { chartSets } from '../sampleData'
+import { classSales, fieldNotesCount, monthStats, moneyChart } from '../stats'
 import { findPhoto, lessonsMissingVideo, useAdminData } from '../store'
 import useAdminTitle from '../useAdminTitle'
 import { AdminPhoto, button, panel, Segmented, StatCard, Tag } from '../ui'
@@ -57,15 +57,20 @@ function MoneyChart({ set }) {
 
 export default function Dashboard() {
   useAdminTitle('Dashboard')
-  const { data } = useAdminData()
+  const { data, live, site } = useAdminData()
   const [range, setRange] = useState('month')
-  const set = chartSets[range]
+  const set = moneyChart(data.orders, range, { live })
+  const stats = monthStats(data.orders, { live })
+  const readers = fieldNotesCount(data, site, live)
 
   const newMessages = data.messages.filter((m) => m.status === 'New')
   const sessionRequests = data.sessions.filter((s) => s.status === 'Requested').length
   const waitingReviews = data.reviews.filter((r) => r.status === 'Waiting').length
   const needVideo = data.classes.filter((c) => c.lessons.length === 0 || lessonsMissingVideo(c) > 0)
-  const best = [...data.classes].sort((a, b) => b.sold - a.sold).slice(0, 4)
+  const best = classSales(data.classes, data.orders, { live })
+    .filter((item) => !live || item.sold > 0)
+    .sort((a, b) => b.sold - a.sold)
+    .slice(0, 4)
   const today = todayIso()
   const upcoming = data.sessions
     .filter((s) => s.status === 'Booked' && s.date >= today)
@@ -114,9 +119,9 @@ export default function Dashboard() {
       </header>
 
       <section aria-label="This month at a glance" className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(210px,1fr))]">
-        <StatCard label="Money this month" value={rupees(18400)} note="18% more than September" />
-        <StatCard label="Classes sold" value="31" note="6 more than September" />
-        <StatCard label="Field Notes" value="28" note="Email subscribers" />
+        <StatCard label="Money this month" value={rupees(stats.money)} note={stats.moneyNote} />
+        <StatCard label="Classes sold" value={String(stats.sold)} note={stats.soldNote} />
+        <StatCard label="Field Notes" value={String(readers)} note="Email subscribers" />
         <StatCard label="Unread messages" value={String(newMessages.length)} note={`${sessionRequests} ${sessionRequests === 1 ? 'is a session request' : 'are session requests'}`} />
       </section>
 
@@ -217,6 +222,7 @@ export default function Dashboard() {
             </h2>
             <span className="text-[0.8125rem] text-soma-clay-deep">All time</span>
           </div>
+          {best.length === 0 ? <p className="text-[0.875rem] text-soma-clay-deep">No classes sold yet. They show here after the first order.</p> : null}
           <ul>
             {best.map((item) => (
               <li key={item.id} className="border-t border-[#EDE6DA]">
@@ -242,13 +248,14 @@ export default function Dashboard() {
               All orders
             </Link>
           </div>
+          {data.orders.length === 0 ? <p className="text-[0.875rem] text-soma-clay-deep">No orders yet.</p> : null}
           <ul>
             {data.orders.slice(0, 4).map((order) => (
               <li key={order.id} className="flex items-center gap-3 border-t border-[#EDE6DA] py-3">
                 <span className="min-w-0 flex-1">
                   <span className="block text-[0.875rem] font-medium">{order.name}</span>
                   <span className="block text-[0.8125rem] text-soma-clay-deep">
-                    {order.items[0].title}, {order.date.split(',')[0]}
+                    {order.items?.[0]?.title || 'Class'}, {String(order.date || '').split(',')[0]}
                   </span>
                 </span>
                 <span className="flex flex-col items-end gap-1">

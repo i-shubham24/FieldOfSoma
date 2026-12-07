@@ -2,33 +2,71 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import Wordmark from '../components/layout/Wordmark'
 import { site } from '../content/site'
+import { recordOrder } from '../lib/purchases'
 import useTitle from '../lib/useTitle'
 import { pages } from '../content/seo'
 
 const fieldClass =
   'w-full rounded-[2px] border border-soma-sand bg-[#F2EFEB] px-4 py-2.5 sm:py-3 font-sans text-[0.875rem] text-soma-ink placeholder:text-soma-clay-deep/50 transition-colors focus:border-soma-moss focus:bg-white focus:outline-none'
+const submitClass =
+  'mt-5 flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-[2px] bg-[#233827] py-2.5 sm:py-3 font-sans text-[0.875rem] font-medium text-white shadow-sm transition-colors hover:bg-[#1a2b1a] disabled:cursor-wait disabled:opacity-70'
 const labelClass = 'block font-sans text-[0.75rem] font-semibold tracking-[0.14em] text-soma-clay-deep uppercase'
 
-// Member accounts are not switched on yet, so this page says so plainly instead of pretending
-// to sign anyone in. Classes bought meanwhile are kept on this device, under My Videos.
+// Buyers have no password. They enter the email they paid with, get a 6-digit code, and
+// every class they bought opens on this phone or computer too.
 export default function Login() {
   useTitle(pages.login)
   const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
-  const [submitted, setSubmitted] = useState(false)
-  const [resetNote, setResetNote] = useState('')
+  const [code, setCode] = useState('')
+  const [challengeId, setChallengeId] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [opened, setOpened] = useState(null)
 
-  const handleSubmit = (e) => {
-    e.preventDefault()
-    setSubmitted(true)
+  const post = async (path, body) => {
+    const res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => {
+      throw new Error(`We could not reach the website just now. Please try again, or write to ${site.email}.`)
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok || data.ok === false) throw new Error(data.error || 'Something went wrong. Please try again.')
+    return data
   }
 
-  const onForgot = () =>
-    setResetNote(
-      email.trim()
-        ? `Password resets arrive with member accounts. For help now, write to ${site.email}.`
-        : 'Add your email above first.',
-    )
+  const askForCode = async (e) => {
+    e.preventDefault()
+    setBusy(true)
+    setError('')
+    try {
+      const data = await post('/api/account/request-code', { email: email.trim() })
+      setChallengeId(data.challengeId)
+      setCode('')
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const checkCode = async (e) => {
+    e.preventDefault()
+    setBusy(true)
+    setError('')
+    try {
+      const data = await post('/api/account/verify', { challengeId, code: code.trim() })
+      for (const order of data.orders || []) recordOrder(order)
+      setOpened(new Set((data.orders || []).flatMap((o) => o.classIds || [])).size)
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const startAgain = () => {
+    setChallengeId('')
+    setCode('')
+    setError('')
+  }
 
   // Centred when it fits; on short or zoomed screens the page simply scrolls
   return (
@@ -62,17 +100,21 @@ export default function Login() {
 
         <div className="mt-5 w-full rounded-[4px] border border-soma-sand bg-white p-6 sm:p-8 shadow-[0_8px_30px_rgba(0,0,0,0.035)]">
           <h1 className="text-center font-display text-[1.65rem] sm:text-[1.75rem] font-normal text-soma-ink leading-tight">
-            Welcome back
+            Open your classes
           </h1>
           <p className="mt-1 text-center font-sans text-[0.8125rem] leading-normal text-soma-clay-deep">
-            Member accounts open soon. Until then, classes you buy are kept on this device.
+            {challengeId
+              ? `If ${email.trim()} has bought a class, a 6-digit code is on its way there.`
+              : 'Use the email you paid with. We send you a code, no password needed.'}
           </p>
 
-          {submitted ? (
+          {opened !== null ? (
             <div role="status" className="mt-6 rounded-[2px] border border-soma-sand bg-soma-paper p-5 text-center">
-              <p className="font-display text-lg text-soma-moss">Accounts are not open yet</p>
+              <p className="font-display text-lg text-soma-moss">
+                {opened === 1 ? 'Your class is open' : opened ? `Your ${opened} classes are open` : 'You are signed in'}
+              </p>
               <p className="mt-1 text-xs leading-relaxed text-soma-clay-deep">
-                You do not need to log in to watch. The classes you have bought on this device are in My Videos.
+                {opened ? 'You can watch on this device now.' : `We found no paid classes for this email. If that seems wrong, write to ${site.email}.`}
               </p>
               <Link
                 to="/classes?tab=my-videos"
@@ -81,8 +123,43 @@ export default function Login() {
                 Go to My Videos &rarr;
               </Link>
             </div>
+          ) : challengeId ? (
+            <form onSubmit={checkCode} className="mt-5 space-y-3.5">
+              <div>
+                <label htmlFor="code" className={`${labelClass} mb-1.5`}>
+                  Code
+                </label>
+                <input
+                  id="code"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  pattern="[0-9]{6}"
+                  maxLength={6}
+                  required
+                  value={code}
+                  onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
+                  placeholder="6 digits"
+                  className={`${fieldClass} tracking-[0.3em]`}
+                />
+              </div>
+              {error ? (
+                <p role="alert" className="text-xs font-medium leading-relaxed text-soma-clay-deep">
+                  {error}
+                </p>
+              ) : null}
+              <button type="submit" disabled={busy} className={submitClass}>
+                <span>{busy ? 'Checking...' : 'Open my classes'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={startAgain}
+                className="flex min-h-11 w-full cursor-pointer items-center justify-center font-sans text-[0.8125rem] text-soma-clay-deep transition-colors hover:text-soma-ink"
+              >
+                Use a different email, or send a new code
+              </button>
+            </form>
           ) : (
-            <form onSubmit={handleSubmit} className="mt-5 space-y-3.5">
+            <form onSubmit={askForCode} className="mt-5 space-y-3.5">
               <div>
                 <label htmlFor="email" className={`${labelClass} mb-1.5`}>
                   Email
@@ -98,42 +175,13 @@ export default function Login() {
                   className={fieldClass}
                 />
               </div>
-
-              <div>
-                <div className="mb-1.5 flex items-center justify-between">
-                  <label htmlFor="password" className={labelClass}>
-                    Password
-                  </label>
-                  <button
-                    type="button"
-                    onClick={onForgot}
-                    className="-my-3 min-h-11 cursor-pointer px-1 font-sans text-[0.75rem] text-soma-clay-deep transition-colors hover:text-soma-ink"
-                  >
-                    Forgot?
-                  </button>
-                </div>
-                <input
-                  id="password"
-                  type="password"
-                  required
-                  autoComplete="current-password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••"
-                  className={fieldClass}
-                />
-                {resetNote ? (
-                  <p role="status" className="mt-2 text-xs font-medium leading-relaxed text-soma-moss">
-                    {resetNote}
-                  </p>
-                ) : null}
-              </div>
-
-              <button
-                type="submit"
-                className="mt-5 flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-[2px] bg-[#233827] py-2.5 sm:py-3 font-sans text-[0.875rem] font-medium text-white shadow-sm transition-colors hover:bg-[#1a2b1a]"
-              >
-                <span>Log in</span>
+              {error ? (
+                <p role="alert" className="text-xs font-medium leading-relaxed text-soma-clay-deep">
+                  {error}
+                </p>
+              ) : null}
+              <button type="submit" disabled={busy} className={submitClass}>
+                <span>{busy ? 'Sending...' : 'Send me a code'}</span>
                 <span aria-hidden="true">&rarr;</span>
               </button>
             </form>
@@ -142,8 +190,8 @@ export default function Login() {
           <div className="mt-5 text-center">
             <p className="font-sans text-[0.8125rem] text-soma-clay-deep">
               New here?{' '}
-              <Link to="/signup" className="inline-flex min-h-11 items-center font-medium text-soma-ink underline-offset-4 hover:underline">
-                Create an account
+              <Link to="/classes" className="inline-flex min-h-11 items-center font-medium text-soma-ink underline-offset-4 hover:underline">
+                See the classes
               </Link>
             </p>
           </div>

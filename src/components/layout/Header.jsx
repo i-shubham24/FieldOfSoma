@@ -21,6 +21,7 @@ const EDITORIAL_CATEGORIES = [
   { to: '/calendar', label: 'Calendar and Booking' },
   { to: '/about', label: 'About Kirti' },
   { to: '/articles', label: 'Writing' },
+  { to: '/collaborations', label: 'Collaborations' },
   { to: '/contact', label: 'Contact' },
 ]
 

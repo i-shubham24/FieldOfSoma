@@ -45,7 +45,11 @@
   ],
   "rewrites": [
     {
-      "source": "/((?!api/|assets/|google-merchant\\.xml|feeds/|sitemap\\.xml|robots\\.txt).*)",
+      "source": "/api/:path*",
+      "destination": "/api/index?__path=:path*"
+    },
+    {
+      "source": "/((?!api/|assets/|google-merchant\\.xml|feeds/|sitemap\\.xml|robots\\.txt|llms\\.txt|llms-full\\.txt|logo-512\\.png|icon-192\\.png|apple-touch-icon\\.png).*)",
       "destination": "/index.html"
     }
   ],
@@ -174,5 +178,11 @@
         }
       ]
     }
-  ]
+  ],
+  "functions": {
+    "api/index.js": {
+      "maxDuration": 30,
+      "includeFiles": "src/{content,admin}/**"
+    }
+  }
 }

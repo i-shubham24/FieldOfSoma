@@ -1,4 +1,5 @@
 import { images } from './images.js'
+import { overlayClasses } from './overlay.js'
 
 // Recorded Classes: a DEMO catalogue. Titles, prices, ratings and lesson lists are samples
 // until Kirti records and prices her classes, so the page shows a draft note.
@@ -421,3 +422,6 @@ export const classes = {
     secondary: { to: '/articles#field-notes', label: 'Subscribe to Field Notes' },
   },
 }
+
+// What Kirti published in the admin replaces the demo (see overlay.js)
+overlayClasses(classes)

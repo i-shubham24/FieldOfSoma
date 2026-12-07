@@ -166,6 +166,15 @@ export const pages = {
       'Contact Kirti Verma for inquiries about private somatic movement sessions, weekly classes and workshops. Connect via email or WhatsApp at Field of Soma.',
     schema: getFullSchemasForRoute('/contact'),
   },
+  collaborations: {
+    path: '/collaborations',
+    title: 'Collaborations: Retreats & Workshops',
+    description:
+      'Collaborate with Kirti Verma on retreats, workshops and movement festivals in India and abroad. Share a proposal or reach out by email at Field of Soma.',
+    keywords:
+      'somatic retreats India, Tai Chi workshops, movement festival collaboration, Kirti Verma retreats, creative movement workshop facilitator',
+    schema: getFullSchemasForRoute('/collaborations'),
+  },
   privacy: {
     path: '/privacy',
     title: 'Privacy Policy',
@@ -190,8 +199,7 @@ export const pages = {
   // Kept out of search results
   cart: { path: '/cart', title: 'Your Cart', noindex: true },
   checkout: { path: '/checkout', title: 'Checkout', noindex: true },
-  login: { path: '/login', title: 'Member Login', noindex: true },
-  signup: { path: '/signup', title: 'Create Account', noindex: true },
+  login: { path: '/login', title: 'Open your classes', noindex: true },
 }
 
 // Clean short names for class titles to ensure <= 60 chars SERP limit with " | Field of Soma"

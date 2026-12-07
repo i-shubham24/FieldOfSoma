@@ -248,7 +248,9 @@ export default function Checkout() {
     setOrder(placed)
     setStep(3)
 
-    // Let Kirti know about the order (quietly; the buyer's confirmation does not depend on it)
+    // A real payment is saved and emailed to Kirti by the server. A practice order is not,
+    // so it is sent along here (quietly; the buyer's confirmation does not depend on it).
+    if (result.mode === 'razorpay') return
     sendForm(`New class order ${placed.id}`, {
       order: placed.id,
       classes: items.map((item) => item.title).join(', '),

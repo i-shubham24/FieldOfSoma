@@ -1,51 +1,61 @@
-// Preview sign-in for the admin. There is no real account check yet: signing in only sets a
-// flag for this browser tab. Real sign-in (Supabase, with Kirti's own password and an emailed
-// code) replaces this in Phase 1. Never put a password in this file or anywhere in the code.
+// Admin sign-in, as the browser sees it.
+//
+// The real session is an HttpOnly cookie set by the server (/api/auth/login), which page
+// scripts cannot read or steal. The browser sends it with every /api request on its own,
+// so nothing here stores a token.
+//
+// Local preview: when `npm run dev` runs without the backend, the admin can still open on
+// sample data kept in this browser, to work on the screens. That preview never exists in
+// a production build.
 
-const KEY = 'soma_admin_preview'
-const TOKEN_KEY = 'soma_admin_token'
+const PREVIEW_KEY = 'soma_admin_preview'
 
-export function isSignedIn() {
+export const previewAllowed = import.meta.env.DEV
+
+// 'signed-in', 'signed-out' or 'offline' (the server could not be reached)
+export async function checkSession() {
   try {
-    return sessionStorage.getItem(KEY) === '1' || Boolean(sessionStorage.getItem(TOKEN_KEY))
+    const res = await fetch('/api/auth/me', { credentials: 'same-origin' })
+    if (res.ok) return 'signed-in'
+    if (res.status === 401) return 'signed-out'
+    return 'offline'
+  } catch {
+    return 'offline'
+  }
+}
+
+export async function signOut() {
+  stopPreview()
+  await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' }).catch(() => {})
+}
+
+export function isPreview() {
+  if (!previewAllowed) return false
+  try {
+    return sessionStorage.getItem(PREVIEW_KEY) === '1'
   } catch {
     return false
   }
 }
 
-export function getAdminToken() {
+export function startPreview() {
+  if (!previewAllowed) return
   try {
-    return sessionStorage.getItem(TOKEN_KEY) || ''
+    sessionStorage.setItem(PREVIEW_KEY, '1')
   } catch {
-    return ''
+    // Storage blocked: the preview simply will not stick
   }
 }
 
-export function getAdminAuthHeaders() {
-  const token = getAdminToken()
-  return {
-    'Authorization': `Bearer ${token}`,
-    'x-admin-key': token,
-  }
-}
-
-export function signIn(token = 'preview-token') {
+export function stopPreview() {
   try {
-    sessionStorage.setItem(KEY, '1')
-    sessionStorage.setItem(TOKEN_KEY, token)
-  } catch {
-    // Storage blocked: the preview still opens for this page view
-  }
-}
-
-export function signOut() {
-  try {
-    sessionStorage.removeItem(KEY)
-    sessionStorage.removeItem(TOKEN_KEY)
+    sessionStorage.removeItem(PREVIEW_KEY)
   } catch {
     // ignore
   }
 }
 
-// The admin preview is accessible in development and on the preview deployment.
+// Kept so older calls still work: the cookie now does this job
+export const getAdminAuthHeaders = () => ({})
+
 export const adminEnabled = true

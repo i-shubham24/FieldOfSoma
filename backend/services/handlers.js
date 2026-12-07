@@ -1,5 +1,6 @@
-import { connectToDatabase, getCollection, isDbConnected } from '../config/db.js'
-import { verifyAdminToken } from '../middleware/auth.js'
+import { ensureDb, getCollection, isDbConnected } from '../config/db.js'
+import { notifyAddress, sendContactEmail, sendSimpleEmail, smtpConfigured } from '../mailer.js'
+import { passwordMode } from '../middleware/auth.js'
 import { sanitizePayload } from '../middleware/sanitize.js'
 import {
   computeServerOrderTotal,
@@ -11,78 +12,96 @@ import {
   verifyRazorpayWebhookSignature,
   verifySignedPayload,
 } from './razorpay.js'
-import {
-  createBunnyTusUpload,
-  getBunnyConfig,
-  resolveBunnyVideoId,
-  signBunnyEmbedUrl,
-  signBunnyHlsUrl,
-} from './bunny.js'
+import { createBunnyTusUpload, getBunnyConfig, resolveBunnyVideoId, signBunnyEmbedUrl, signBunnyHlsUrl } from './bunny.js'
+import { getCatalog, messageRecord, orderRecord } from './records.js'
+import { bunnyStorageConfigured } from './photos.js'
 
-const ALLOWED_ORIGINS = new Set([
-  'https://fieldofsoma.com',
-  'https://www.fieldofsoma.com',
-  'https://fieldofsoma.vercel.app',
-  ...(process.env.ALLOWED_ORIGINS ? process.env.ALLOWED_ORIGINS.split(',').map((o) => o.trim()) : []),
-])
+const SITE_URL = (process.env.SITE_URL || 'https://www.fieldofsoma.com').replace(/\/$/, '')
+const isEmail = (value) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(value || '').trim())
 
-export function getCorsOrigin(origin) {
-  if (!origin) return 'https://www.fieldofsoma.com'
-  const isProd = process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL)
-  if (!isProd && /^http:\/\/localhost(:\d+)?$/.test(origin)) return origin
-  if (ALLOWED_ORIGINS.has(origin) || origin.endsWith('.fieldofsoma.vercel.app')) return origin
-  return null
+async function settingsDoc() {
+  await ensureDb()
+  return (await getCollection('settings')?.findOne({ _id: 'singleton' })) || {}
 }
 
-export function isSameOriginAllowed(headers = {}) {
-  const isProd = process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL)
-  if (!isProd) return true
-  const origin = headers.origin || headers.referer
-  if (!origin) return true
-  try {
-    const originHost = new URL(origin).host
-    return (
-      originHost === 'fieldofsoma.com' ||
-      originHost === 'www.fieldofsoma.com' ||
-      originHost.endsWith('.vercel.app')
-    )
-  } catch {
-    return false
-  }
-}
-
-export function isAdminRequestAuthorized(headers = {}) {
-  const authHeader = headers.authorization || ''
-  const customKey = headers['x-admin-key'] || ''
-  let token = ''
-  if (typeof authHeader === 'string' && authHeader.startsWith('Bearer ')) {
-    token = authHeader.slice(7).trim()
-  } else if (customKey) {
-    token = String(customKey).trim()
-  }
-
-  const isDevPreview =
-    process.env.NODE_ENV !== 'production' &&
-    !process.env.VERCEL &&
-    (!token || token === 'preview-token' || token === '1')
-
-  return isDevPreview || Boolean(token && verifyAdminToken(token))
-}
-
-async function ensureOptionalDbConnection() {
-  if (!isDbConnected() && process.env.MONGODB_URI) {
-    await connectToDatabase()
-  }
-}
+/* Payments */
 
 export async function handleCreatePaymentOrder(rawBody) {
   const body = sanitizePayload(rawBody || {})
+  if (!isEmail(body.email)) return { ok: false, status: 400, error: 'Please enter a valid email address.' }
+  const catalog = await getCatalog()
   return createRazorpayGatewayOrder({
     classIds: body.classIds,
     currency: body.currency || 'INR',
     email: body.email,
     name: body.name,
     receipt: body.receipt,
+    catalog,
+  })
+}
+
+// Saves a paid order once (by Razorpay payment ID) and, the first time only, emails the
+// buyer a receipt and Kirti a notice. Returns { order, created }.
+async function savePaidOrder(doc) {
+  await ensureDb()
+  const col = getCollection('orders')
+  if (!col) return { order: doc, created: false, saved: false }
+
+  const result = await col.updateOne(
+    { $or: [{ id: doc.id }, { paymentId: doc.paymentId }] },
+    { $setOnInsert: doc },
+    { upsert: true },
+  )
+  const created = result.upsertedCount === 1
+  const order = created ? doc : await col.findOne({ $or: [{ id: doc.id }, { paymentId: doc.paymentId }] }, { projection: { _id: 0 } })
+
+  if (created) {
+    await Promise.allSettled([sendReceipt(order), notifyKirtiOfOrder(order)])
+  }
+  return { order, created, saved: true }
+}
+
+const money = (amount, currency) => (currency === 'USD' ? `$${amount}` : `₹${Number(amount).toLocaleString('en-IN')}`)
+
+async function sendReceipt(order) {
+  if (!smtpConfigured() || !isEmail(order.email)) return
+  const first = String(order.name || '').split(' ')[0] || 'there'
+  await sendSimpleEmail({
+    to: order.email,
+    subject: `Your Field of Soma classes (order ${order.id})`,
+    heading: 'Thank you for your order',
+    paragraphs: [
+      `Hi ${first},`,
+      'Your classes are ready. Open them any time from My Videos:',
+      `${SITE_URL}/classes?tab=my-videos`,
+      `On a new phone or computer, go to ${SITE_URL}/login and enter this email address. We will send you a code, and your classes will be there.`,
+      'If anything does not work, just reply to this email.',
+    ],
+    rows: [
+      ...order.items.map((item) => [item.title, money(item.price, order.currency)]),
+      ['Total paid', money(order.total, order.currency)],
+      ['Order', order.id],
+      ['Payment', order.paymentId],
+    ],
+    replyTo: notifyAddress(),
+  })
+  await getCollection('orders')?.updateOne({ id: order.id }, { $set: { receiptSentAt: new Date().toISOString() } })
+}
+
+async function notifyKirtiOfOrder(order) {
+  const settings = await settingsDoc()
+  if (settings.settings?.notify?.orders === false || !smtpConfigured()) return
+  await sendSimpleEmail({
+    to: settings.settings?.notifyEmail || notifyAddress(),
+    subject: `New class order: ${money(order.total, order.currency)} from ${order.name}`,
+    heading: 'A new class order',
+    paragraphs: [`${order.name} (${order.email}) bought ${order.items.map((i) => i.title).join(', ')}.`],
+    rows: [
+      ['Total', money(order.total, order.currency)],
+      ['Order', order.id],
+      ['Payment', order.paymentId],
+    ],
+    replyTo: order.email,
   })
 }
 
@@ -97,171 +116,162 @@ export async function handleVerifyPaymentOrder(rawBody) {
     currency = 'INR',
     name = '',
     email = '',
+    method = '',
   } = body
 
   if (!rzpOrderId || !rzpPaymentId || !rzpSignature) {
-    return {
-      ok: false,
-      status: 400,
-      error: 'Missing Razorpay verification fields (order_id, payment_id, signature).',
-    }
+    return { ok: false, status: 400, error: 'Missing Razorpay verification fields (order_id, payment_id, signature).' }
   }
 
-  const sigValid = verifyRazorpayPaymentSignature({
-    orderId: rzpOrderId,
-    paymentId: rzpPaymentId,
-    signature: rzpSignature,
-  })
-
-  if (!sigValid) {
+  if (!verifyRazorpayPaymentSignature({ orderId: rzpOrderId, paymentId: rzpPaymentId, signature: rzpSignature })) {
     return { ok: false, status: 401, error: 'Payment signature verification failed.' }
   }
 
-  // Prefer server-signed intentToken when present so cart contents cannot drift after order creation
+  // The server-signed intent fixes the classes and the amount at the moment the order was made
   const intent = intentToken ? verifySignedPayload(intentToken) : null
-  let verifiedIds = classIds
-  let verifiedCurrency = currency
-
-  if (intent && intent.kind === 'intent') {
-    if (intent.rzpOrderId !== rzpOrderId) {
-      return { ok: false, status: 400, error: 'Order reference mismatch during verification.' }
-    }
-    verifiedIds = intent.classIds
-    verifiedCurrency = intent.currency
+  if (intent && intent.kind === 'intent' && intent.rzpOrderId !== rzpOrderId) {
+    return { ok: false, status: 400, error: 'Order reference mismatch during verification.' }
   }
+  const verifiedIds = intent?.kind === 'intent' ? intent.classIds : classIds
+  const verifiedCurrency = intent?.kind === 'intent' ? intent.currency : currency
 
-  const pricing = computeServerOrderTotal(verifiedIds, verifiedCurrency)
+  const pricing = computeServerOrderTotal(verifiedIds, verifiedCurrency, await getCatalog())
   if (!pricing.ok) return pricing
+  if (intent?.kind === 'intent' && Number.isFinite(intent.total)) pricing.total = intent.total
 
-  const orderId = `SOMA_${String(rzpOrderId).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48)}`
-  const cleanEmail = String(email).trim().toLowerCase().slice(0, 120)
-  const cleanName = String(name).trim().slice(0, 100) || 'Student'
-
-  const doc = {
-    id: orderId,
-    razorpayOrderId: String(rzpOrderId).slice(0, 80),
-    paymentId: String(rzpPaymentId).slice(0, 80),
-    name: cleanName,
-    email: cleanEmail,
-    classIds: pricing.classIds,
-    items: pricing.items,
-    total: pricing.total,
-    currency: pricing.currency,
-    status: 'Paid',
-    mode: 'razorpay',
-    date: new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }),
-    createdAt: new Date().toISOString(),
-  }
-
-  await ensureOptionalDbConnection()
-
-  if (isDbConnected()) {
-    const col = getCollection('orders')
-    if (col) {
-      const existing = await col.findOne({ $or: [{ id: orderId }, { paymentId: doc.paymentId }] })
-      if (!existing) {
-        await col.insertOne(doc)
-      }
-    }
-  }
-
-  const accessToken = issueEntitlementToken({
-    orderId: doc.id,
-    paymentId: doc.paymentId,
-    email: cleanEmail,
-    classIds: pricing.classIds,
-    total: pricing.total,
-    currency: pricing.currency,
+  const doc = orderRecord({
+    id: `SOMA_${String(rzpOrderId).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48)}`,
+    razorpayOrderId: rzpOrderId,
+    paymentId: rzpPaymentId,
+    name,
+    email,
+    pricing,
+    method,
   })
 
-  return {
-    ok: true,
-    order: doc,
-    accessToken,
-  }
+  const { order } = await savePaidOrder(doc)
+
+  const accessToken = issueEntitlementToken({
+    orderId: order.id,
+    paymentId: order.paymentId,
+    email: order.email,
+    classIds: order.classIds,
+    total: order.total,
+    currency: order.currency,
+  })
+
+  return { ok: true, order, accessToken }
 }
 
+// Razorpay calls this after a payment, even when the buyer's browser closed before the
+// site could confirm it. A captured payment with no order yet gets its order here.
 export async function handlePaymentWebhook({ rawBodyString, parsedBody, signature }) {
   const verification = verifyRazorpayWebhookSignature(rawBodyString, signature)
-  if (!verification.ok) {
-    return verification
+  if (!verification.ok) return verification
+
+  await ensureDb()
+  const event = sanitizePayload(parsedBody || {})
+  const payment = event?.payload?.payment?.entity || {}
+  const rzpOrder = event?.payload?.order?.entity || {}
+  const refund = event?.payload?.refund?.entity || {}
+  const rzpOrderId = payment.order_id || rzpOrder.id
+  const paymentId = payment.id || refund.payment_id
+  const col = getCollection('orders')
+  if (!col || (!rzpOrderId && !paymentId)) return { ok: true, received: true }
+
+  const match = { $or: [{ razorpayOrderId: rzpOrderId }, { id: `SOMA_${rzpOrderId}` }, ...(paymentId ? [{ paymentId }] : [])] }
+
+  if (event.event === 'payment.failed') {
+    await col.updateOne(match, { $set: { status: 'Failed', updatedAt: new Date().toISOString() } })
+    return { ok: true, received: true }
   }
 
-  await ensureOptionalDbConnection()
+  if (event.event === 'refund.processed' || event.event === 'refund.created' || event.event === 'payment.refunded') {
+    await col.updateOne(match, {
+      $set: { status: 'Refunded', ...(refund.id ? { refundId: refund.id } : {}), updatedAt: new Date().toISOString() },
+    })
+    return { ok: true, received: true }
+  }
 
-  const event = sanitizePayload(parsedBody || {})
-  const paymentEntity = event?.payload?.payment?.entity
-  const rzpOrderId = paymentEntity?.order_id
-  const paymentId = paymentEntity?.id
-
-  if (isDbConnected() && rzpOrderId) {
-    const col = getCollection('orders')
-    if (col) {
-      const nextStatus =
-        event.event === 'payment.failed'
-          ? 'Failed'
-          : event.event === 'refund.processed' || event.event === 'payment.refunded'
-            ? 'Refunded'
-            : 'Paid'
-      await col.updateOne(
-        { $or: [{ razorpayOrderId: rzpOrderId }, { id: rzpOrderId }, { id: `SOMA_${rzpOrderId}` }] },
-        {
-          $set: {
-            status: nextStatus,
-            ...(paymentId ? { paymentId: String(paymentId).slice(0, 80) } : {}),
-            updatedAt: new Date().toISOString(),
-          },
-        },
-      )
+  if (event.event === 'payment.captured' || event.event === 'order.paid') {
+    const existing = await col.findOne(match)
+    if (existing) {
+      if (existing.status !== 'Paid') await col.updateOne({ id: existing.id }, { $set: { status: 'Paid', updatedAt: new Date().toISOString() } })
+      return { ok: true, received: true }
     }
+
+    // No order yet: build it from the notes the server put on the Razorpay order
+    const notes = { ...(payment.notes || {}), ...(rzpOrder.notes || {}) }
+    const ids = String(notes.classIds || '')
+      .split(',')
+      .map((id) => id.trim())
+      .filter(Boolean)
+    const currency = String(payment.currency || rzpOrder.currency || 'INR').toUpperCase()
+    const pricing = computeServerOrderTotal(ids, currency, await getCatalog())
+    if (!pricing.ok || !paymentId) return { ok: true, received: true, note: 'Order could not be rebuilt from notes.' }
+    const paid = Number(payment.amount || rzpOrder.amount_paid || 0) / 100
+    if (paid > 0) pricing.total = paid
+
+    await savePaidOrder(
+      orderRecord({
+        id: `SOMA_${String(rzpOrderId).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48)}`,
+        razorpayOrderId: rzpOrderId,
+        paymentId,
+        name: notes.customerName,
+        email: notes.customerEmail || payment.email,
+        pricing,
+        method: payment.method,
+      }),
+    )
   }
 
   return { ok: true, received: true }
 }
 
-export async function handleGetStreamUrl(rawBody, headers = {}) {
+/* Video */
+
+export async function handleGetStreamUrl(rawBody, { isAdmin = false } = {}) {
   const body = sanitizePayload(rawBody || {})
   const classId = String(body.classId || '').trim()
   const lessonId = String(body.lessonId || '').trim()
   const accessToken = String(body.accessToken || '').trim()
 
-  if (!classId) {
-    return { ok: false, status: 400, error: 'Class identifier is required.' }
-  }
+  if (!classId) return { ok: false, status: 400, error: 'Class identifier is required.' }
 
-  await ensureOptionalDbConnection()
-
-  const isAdmin = isAdminRequestAuthorized(headers)
-  const tokenCheck = accessToken ? verifyEntitlementToken(accessToken, classId) : { valid: false }
+  let tokenCheck = accessToken ? verifyEntitlementToken(accessToken, classId) : { valid: false }
   let dbVerified = false
 
-  if (!isAdmin && !tokenCheck.valid && isDbConnected() && body.orderId && body.email) {
-    const col = getCollection('orders')
-    if (col) {
-      const match = await col.findOne({
-        id: String(body.orderId).trim(),
-        email: String(body.email).trim().toLowerCase(),
-        status: 'Paid',
-        classIds: classId,
-      })
-      dbVerified = Boolean(match)
-    }
+  // A refunded order loses its access, even though its signed token never expires
+  if (tokenCheck.valid && tokenCheck.payload?.orderId) {
+    await ensureDb()
+    const order = await getCollection('orders')?.findOne({ id: tokenCheck.payload.orderId }, { projection: { status: 1 } })
+    if (order && order.status !== 'Paid') tokenCheck = { valid: false }
+  }
+
+  // A buyer without a token (older purchase) is checked against a real, paid Razorpay order
+  if (!isAdmin && !tokenCheck.valid && body.orderId && body.email) {
+    await ensureDb()
+    const match = await getCollection('orders')?.findOne({
+      id: String(body.orderId).trim(),
+      email: String(body.email).trim().toLowerCase(),
+      status: 'Paid',
+      mode: 'razorpay',
+      paymentId: /^pay_/,
+      classIds: classId,
+    })
+    dbVerified = Boolean(match)
   }
 
   if (!isAdmin && !tokenCheck.valid && !dbVerified) {
     return { ok: false, status: 401, error: 'Verified class purchase is required to stream video.' }
   }
 
+  await ensureDb()
   const bunny = getBunnyConfig()
   const videoId = await resolveBunnyVideoId({ classId, lessonId })
 
   if (!bunny.playbackConfigured || !videoId) {
-    return {
-      ok: true,
-      provider: 'unconfigured',
-      streamUrl: null,
-      hlsUrl: null,
-    }
+    return { ok: true, provider: 'unconfigured', streamUrl: null, hlsUrl: null }
   }
 
   return {
@@ -273,37 +283,122 @@ export async function handleGetStreamUrl(rawBody, headers = {}) {
   }
 }
 
-export async function handleCreateUploadUrl(rawBody, headers = {}) {
-  if (!isAdminRequestAuthorized(headers)) {
-    return { ok: false, status: 401, error: 'Unauthorized: Admin authorization required.' }
-  }
-
+export async function handleCreateUploadUrl(rawBody) {
   const body = sanitizePayload(rawBody || {})
-  return createBunnyTusUpload({
-    title: body.title,
-    collectionId: body.collectionId,
-  })
+  return createBunnyTusUpload({ title: body.title, collectionId: body.collectionId })
 }
 
-export function getIntegrationStatus(headers = {}) {
-  if (!isAdminRequestAuthorized(headers)) {
-    return { ok: false, status: 401, error: 'Unauthorized: Admin authorization required.' }
-  }
+/* What is switched on, for the admin's Settings page (no secret values, only yes or no) */
 
+export async function getIntegrationStatus() {
   const rzp = getRazorpayCredentials()
   const bunny = getBunnyConfig()
-
+  await ensureDb()
+  let errorsThisWeek = null
+  if (isDbConnected()) {
+    errorsThisWeek = await getCollection('error_logs')?.countDocuments({
+      createdAt: { $gt: new Date(Date.now() - 7 * 24 * 3600 * 1000) },
+    })
+  }
   return {
     ok: true,
+    database: isDbConnected(),
+    email: smtpConfigured(),
+    signIn: { password: passwordMode() === 'hash' ? 'hashed' : passwordMode() || 'missing', emailCode: process.env.ADMIN_EMAIL_CODE !== 'off' && smtpConfigured() },
     razorpay: {
       keyConfigured: Boolean(rzp.keyId),
       secretConfigured: Boolean(rzp.keySecret),
+      webhookConfigured: Boolean(process.env.RAZORPAY_WEBHOOK_SECRET),
       live: rzp.configured,
+      testKeys: rzp.keyId.startsWith('rzp_test_'),
     },
+    entitlementSecret: Boolean(process.env.ENTITLEMENT_SECRET),
     bunny: {
       playbackConfigured: bunny.playbackConfigured,
       uploadConfigured: bunny.uploadConfigured,
       tokenAuthEnabled: bunny.tokenAuthEnabled,
+      photoStorage: bunnyStorageConfigured(),
     },
+    publishing: Boolean(process.env.VERCEL_DEPLOY_HOOK_URL),
+    calendar: Boolean(process.env.CAL_WEBHOOK_SECRET),
+    newsletter: Boolean(process.env.BUTTONDOWN_API_KEY),
+    errorsThisWeek,
   }
+}
+
+/* Collaborations */
+
+export async function handleSubmitCollaboration(rawBody) {
+  const data = sanitizePayload(rawBody || {})
+
+  const honeypot = data.hp_website || data.honeypot || data.website_url
+  if (honeypot && String(honeypot).trim().length > 0) {
+    return { ok: true, message: 'Proposal submitted successfully.' }
+  }
+
+  const name = String(data.name || '').trim().slice(0, 100)
+  const email = String(data.email || '').trim().toLowerCase().slice(0, 120)
+  const kind = String(data.format || data.kind || 'Retreat').trim().slice(0, 80)
+  const timeline = String(data.timeline || '').trim().slice(0, 180)
+  const proposal = String(data.proposal || data.message || '').trim().slice(0, 5000)
+
+  if (!name) return { ok: false, status: 400, error: 'Please provide your name.' }
+  if (!isEmail(email)) return { ok: false, status: 400, error: 'Please provide a valid email address.' }
+  if (!proposal) return { ok: false, status: 400, error: 'Please share a short proposal or idea.' }
+
+  await ensureDb()
+
+  const now = new Date()
+  const collabId = `collab_${now.getTime()}_${Math.floor(Math.random() * 1000)}`
+  const collabDoc = {
+    id: collabId,
+    status: 'New',
+    kind,
+    timeline,
+    name,
+    email,
+    proposal,
+    when: '',
+    createdAt: now.toISOString(),
+  }
+
+  let savedToDb = false
+  if (isDbConnected()) {
+    await getCollection('collaborations')?.insertOne({ ...collabDoc })
+    await getCollection('messages')?.insertOne(
+      messageRecord({
+        kind: 'collaboration',
+        name,
+        email,
+        message: proposal,
+        details: [
+          ['Collaboration', kind],
+          ['Location and dates', timeline],
+        ],
+        extra: { collaborationId: collabId },
+      }),
+    )
+    savedToDb = true
+  }
+
+  let emailDelivered = false
+  try {
+    await sendContactEmail({
+      subject: `Collaboration proposal (${kind}) from ${name} | Field of Soma`,
+      name,
+      email,
+      format: kind,
+      timeline,
+      message: proposal,
+    })
+    emailDelivered = true
+  } catch (err) {
+    console.warn('[Collaboration mail]', err?.message || err)
+  }
+
+  if (!savedToDb && !emailDelivered) {
+    return { ok: false, status: 503, error: 'Your proposal could not be sent just now. Please email Kirti directly.' }
+  }
+
+  return { ok: true, savedToDb, emailDelivered, item: collabDoc }
 }

@@ -1,4 +1,5 @@
 import { images } from './images.js'
+import { overlayCalendar } from './overlay.js'
 
 // Calendar and Booking. The weekly schedule is a PLACEHOLDER for Kirti to replace.
 //
@@ -78,3 +79,5 @@ export const calendar = {
     },
   },
 }
+
+overlayCalendar(calendar)

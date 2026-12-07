@@ -30,7 +30,7 @@ function timelineFor(order) {
 
 export default function Orders() {
   useAdminTitle('Orders')
-  const { data, patch, setValue, log } = useAdminData()
+  const { data, patch, setValue, log, live } = useAdminData()
   const list = data.orders
   const [params, setParams] = useSearchParams()
   const [status, setStatus] = useState('All')
@@ -81,11 +81,27 @@ export default function Orders() {
   const stamp = () => new Date().toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
 
   // A refund also takes away the buyer's access to the classes in that order
-  const refund = () => {
-    if (!selected) return
+  const [refunding, setRefunding] = useState(false)
+  const refund = async () => {
+    if (!selected || refunding) return
     if (!confirmRefund) {
       setConfirmRefund(true)
       return
+    }
+    // Live: Razorpay sends the money back first; the order changes only if that worked
+    if (live) {
+      setRefunding(true)
+      try {
+        const res = await fetch(`/api/admin/orders/${encodeURIComponent(selected.id)}/refund`, { method: 'POST' })
+        const body = await res.json().catch(() => ({}))
+        if (!res.ok || !body.ok) throw new Error(body.error || 'The refund did not go through.')
+      } catch (error) {
+        setConfirmRefund(false)
+        setNotice(`Not refunded: ${error.message}`)
+        return
+      } finally {
+        setRefunding(false)
+      }
     }
     const classIds = selected.items.map((item) => item.id)
     patch('orders', selected.id, { status: 'Refunded', refunded: stamp() })
@@ -147,7 +163,40 @@ export default function Orders() {
       </div>
 
       <div className="flex flex-wrap items-start gap-5">
-        <div className={`${panel} min-w-0 flex-[2_1_560px] overflow-x-auto`}>
+        {/* Phones: one card per order instead of a wide table */}
+        <ul className="flex w-full flex-col gap-2.5 md:hidden">
+          {visible.map((o) => {
+            const active = selected?.id === o.id
+            return (
+              <li key={o.id}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    select(o.id)
+                    requestAnimationFrame(() => document.getElementById('order-details')?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
+                  }}
+                  aria-pressed={active}
+                  className={`${panel} flex w-full cursor-pointer flex-col gap-1.5 p-4 text-left text-[0.875rem] ${active ? 'border-soma-moss' : ''}`}
+                >
+                  <span className="flex items-center justify-between gap-3">
+                    <span className="min-w-0 truncate font-medium">{o.name}</span>
+                    <span className="font-semibold tabular-nums">{rupees(o.amount)}</span>
+                  </span>
+                  <span className="text-[0.8125rem] text-[#3D362F]">{o.items.map((i) => i.title).join(', ')}</span>
+                  <span className="flex items-center justify-between gap-3 text-[0.75rem] text-soma-clay-deep">
+                    <span>
+                      <span className="font-mono font-semibold text-soma-moss">{o.id}</span>, {o.date}
+                    </span>
+                    <Tag>{o.status}</Tag>
+                  </span>
+                </button>
+              </li>
+            )
+          })}
+          {visible.length === 0 ? <li className={`${panel} px-4 py-8 text-center text-[0.875rem] text-soma-clay-deep`}>No orders match.</li> : null}
+        </ul>
+
+        <div className={`${panel} hidden min-w-0 flex-[2_1_560px] overflow-x-auto md:block`}>
           <table className="w-full min-w-[760px] border-collapse text-[0.875rem]">
             <thead>
               <tr className="text-left text-[0.75rem] tracking-[0.06em] text-soma-clay-deep uppercase">
@@ -203,7 +252,7 @@ export default function Orders() {
         </div>
 
         {selected ? (
-          <aside aria-label="Order details" className={`${panel} flex min-w-0 flex-[1_1_320px] flex-col gap-4 p-5 sm:p-6`}>
+          <aside id="order-details" aria-label="Order details" className={`${panel} flex scroll-mt-4 min-w-0 flex-[1_1_320px] flex-col gap-4 p-5 sm:p-6`}>
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <p className="font-mono text-[0.8125rem] font-semibold text-soma-moss">{selected.id}</p>
@@ -276,7 +325,7 @@ export default function Orders() {
               ) : null}
               {selected.status === 'Paid' ? (
                 <button type="button" onClick={refund} className={button.danger}>
-                  {confirmRefund ? `Click again to refund ${rupees(selected.amount)}` : `Refund ${rupees(selected.amount)}`}
+                  {refunding ? 'Refunding...' : confirmRefund ? `Click again to refund ${rupees(selected.amount)}` : `Refund ${rupees(selected.amount)}`}
                 </button>
               ) : null}
               <a

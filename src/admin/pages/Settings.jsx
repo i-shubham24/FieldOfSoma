@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import { DownloadSimpleIcon } from '@phosphor-icons/react/dist/csr/DownloadSimple'
+import { calendar } from '../../content/calendar'
 import PhotoPicker from '../PhotoPicker'
 import { useAdminData } from '../store'
 import useAdminTitle from '../useAdminTitle'
 import { AutoTextarea, button, field, FieldError, label, Notice, PageHeader, panel, SampleNote, Tag, Toggle } from '../ui'
 import { downloadFile, formatDate, isEmail, isWebLink, timeAgo, todayIso } from '../util'
-import { getAdminAuthHeaders } from '../session'
 
 const RAZORPAY_KEY = import.meta.env.VITE_RAZORPAY_KEY_ID || ''
 const FORMS_KEY = import.meta.env.VITE_WEB3FORMS_KEY || ''
@@ -55,8 +55,17 @@ function ProfileField({ id, text, hint, error, children }) {
   )
 }
 
+function Check({ ok, label: text, missing }) {
+  return (
+    <li className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+      {ok ? <Status ok>{text}</Status> : <Tag tone="sand">{text}</Tag>}
+      {ok ? null : <span className="text-[0.8125rem] text-soma-clay-deep">{missing}</span>}
+    </li>
+  )
+}
+
 function YourData() {
-  const { data, reset } = useAdminData()
+  const { data, reset, live } = useAdminData()
   const [confirm, setConfirm] = useState(false)
   const [notice, setNotice] = useState('')
 
@@ -71,6 +80,7 @@ function YourData() {
           <DownloadSimpleIcon size={16} aria-hidden="true" />
           Download everything
         </button>
+        {live ? null : (
         <button
           type="button"
           onClick={async () => {
@@ -86,10 +96,13 @@ function YourData() {
         >
           {confirm ? 'Click again to reset everything' : 'Reset sample data'}
         </button>
+        )}
       </div>
       {notice ? <Notice>{notice}</Notice> : null}
       <p className="text-[0.75rem] leading-relaxed text-soma-clay-deep">
-        In this preview, everything is kept in this browser only. Videos and photos are not included in the download.
+        {live
+          ? 'Everything is saved in the database as you work. The download is a copy for your own records.'
+          : 'In this preview, everything is kept in this browser only. Videos and photos are not included in the download.'}
       </p>
     </Card>
   )
@@ -108,7 +121,7 @@ export default function Settings() {
 
   useEffect(() => {
     let active = true
-    fetch('/api/integrations/status', { headers: getAdminAuthHeaders() })
+    fetch('/api/integrations/status')
       .then((res) => (res.ok ? res.json() : null))
       .then((json) => {
         if (active && json?.ok) setServerStatus(json)
@@ -247,37 +260,41 @@ export default function Settings() {
           </div>
         </Card>
 
-        {/* Payments and Video Hosting Section */}
-        <Card id="payments" title="Payments and video streaming" intro="Classes are paid through Razorpay (Indian UPI/cards and international Visa, Mastercard, Amex) and streamed securely through Bunny.net Stream.">
-          <div className="flex flex-col gap-2.5 text-[0.875rem]">
-            <div className="flex flex-wrap items-center gap-2">
-              Razorpay checkout: {RAZORPAY_KEY ? <Status ok>Client key set</Status> : <Status>Key not added yet</Status>}
-              {serverStatus?.razorpay ? (
-                serverStatus.razorpay.secretConfigured ? (
-                  <Status ok>Server verification ready</Status>
-                ) : (
-                  <Tag tone="sand">Add RAZORPAY_KEY_SECRET in Vercel</Tag>
-                )
+        {/* What the live site is connected to (yes or no only, never the secret values) */}
+        <Card id="payments" title="What is connected" intro="Each part of the live site needs its keys added in Vercel once. Anything not ticked still works in a simpler way, as noted.">
+          {serverStatus ? (
+            <ul className="flex flex-col gap-2.5 text-[0.875rem]">
+              <Check ok={serverStatus.database} label="Database" missing="Add MONGODB_URI. Without it nothing is saved." />
+              <Check ok={serverStatus.email} label="Email" missing="Add SMTP_USER and SMTP_PASS. Messages still reach this inbox." />
+              <Check ok={serverStatus.signIn?.password === 'hashed'} label="Your password" missing="Add ADMIN_PASSWORD_HASH (npm run admin:password)." />
+              <Check ok={serverStatus.signIn?.emailCode} label="Emailed sign-in code" missing="Turns on by itself once email works." />
+              <Check
+                ok={serverStatus.razorpay?.live && Boolean(RAZORPAY_KEY)}
+                label={serverStatus.razorpay?.testKeys ? 'Payments (Razorpay test keys)' : 'Payments (Razorpay)'}
+                missing="Add RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET and VITE_RAZORPAY_KEY_ID. Until then checkout is a test."
+              />
+              <Check ok={serverStatus.razorpay?.webhookConfigured} label="Payment backup (Razorpay webhook)" missing="Add RAZORPAY_WEBHOOK_SECRET, so a payment is kept even if the buyer closes the page." />
+              <Check ok={serverStatus.entitlementSecret} label="Class access key" missing="Add ENTITLEMENT_SECRET (a long random text)." />
+              <Check ok={serverStatus.bunny?.playbackConfigured} label="Class videos (Bunny Stream)" missing="Add the BUNNY_STREAM_* keys. Until then videos cannot play." />
+              <Check ok={serverStatus.bunny?.photoStorage} label="Photo uploads (Bunny Storage)" missing="Add the BUNNY_STORAGE_* keys. Until then new photos stay on this computer." />
+              <Check ok={serverStatus.publishing} label="Update the website button" missing="Add VERCEL_DEPLOY_HOOK_URL." />
+              <Check ok={serverStatus.calendar} label="Cal.com bookings" missing="Add CAL_WEBHOOK_SECRET to see Cal.com bookings here." />
+              <Check ok={serverStatus.newsletter} label="Field Notes list (Buttondown)" missing="Optional. Sign-ups are kept here either way." />
+              {typeof serverStatus.errorsThisWeek === 'number' ? (
+                <li className="pt-1 text-soma-clay-deep">
+                  {serverStatus.errorsThisWeek === 0 ? 'No site errors this week.' : `${serverStatus.errorsThisWeek} site errors this week. Ask your developer to look at error_logs.`}
+                </li>
               ) : null}
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              Bunny.net Stream:{' '}
-              {serverStatus?.bunny?.playbackConfigured ? (
-                <Status ok>
-                  {serverStatus.bunny.tokenAuthEnabled ? 'Connected (Token Auth active)' : 'Connected'}
-                </Status>
-              ) : (
-                <Tag tone="sand">Add BUNNY_STREAM_* keys in Vercel</Tag>
-              )}
-              {serverStatus?.bunny?.uploadConfigured ? <Status ok>Direct upload ready</Status> : null}
-            </div>
-          </div>
+            </ul>
+          ) : (
+            <p className="text-[0.875rem] text-soma-clay-deep">The server could not be reached, so this cannot be checked right now.</p>
+          )}
         </Card>
 
         {/* Online Booking Section */}
         <Card id="booking" title="Online booking" intro="A Cal.com or Calendly link lets people select a time directly on the Calendar page.">
           <div className="flex flex-wrap items-center gap-2 text-[0.875rem]">
-            On the site now: {ENV_BOOKING ? <Status ok>Connected</Status> : <Tag tone="sand">Requests only</Tag>}
+            On the site now: {calendar.bookingUrl || ENV_BOOKING ? <Status ok>Connected</Status> : <Tag tone="sand">Requests only</Tag>}
           </div>
           <div className="flex flex-col gap-2">
             <label htmlFor="s-booking" className={label}>
@@ -291,7 +308,7 @@ export default function Settings() {
         {/* Notifications and Emails */}
         <Card id="email" title="Emails and notifications" intro="Where notification messages go, and what alerts you receive.">
           <div className="flex flex-wrap items-center gap-2 text-[0.875rem]">
-            Contact form: {FORMS_KEY ? <Status ok>Sending</Status> : <Status>Not connected yet</Status>}
+            Contact form: {FORMS_KEY || serverStatus?.email || serverStatus?.database ? <Status ok>Sending</Status> : <Status>Not connected yet</Status>}
           </div>
           <div className="flex flex-col gap-2">
             <label htmlFor="s-notify" className={label}>

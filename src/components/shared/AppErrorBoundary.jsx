@@ -1,4 +1,5 @@
 import { Component } from 'react'
+import { reportError } from '../../lib/reportError'
 
 // After a new version of the site goes live, a tab that was already open can ask for a page
 // file that no longer exists. That shows up as a failed import: reload once to fetch the new
@@ -17,8 +18,11 @@ export default class AppErrorBoundary extends Component {
     return { failed: true }
   }
 
-  componentDidCatch(error) {
-    if (!isStaleFile(error)) return
+  componentDidCatch(error, info) {
+    if (!isStaleFile(error)) {
+      reportError(error, String(info?.componentStack || '').trim().split('\n')[0])
+      return
+    }
     try {
       // Reload at most once a minute, so a real outage cannot cause a reload loop
       const last = Number(sessionStorage.getItem(RELOAD_KEY) ?? 0)

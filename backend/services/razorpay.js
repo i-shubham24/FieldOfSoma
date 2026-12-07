@@ -51,11 +51,9 @@ export function getRazorpayCredentials() {
 
 let cachedFallbackSecret = null
 function getEntitlementSecret() {
-  const configured =
-    process.env.ENTITLEMENT_SECRET ||
-    process.env.RAZORPAY_KEY_SECRET ||
-    process.env.ADMIN_SECRET_KEY ||
-    process.env.ADMIN_KEY
+  // ENTITLEMENT_SECRET should be set. Razorpay's secret is a stand-in so tokens still match
+  // across Vercel's instances; with neither, production signs with a random key per instance.
+  const configured = process.env.ENTITLEMENT_SECRET || process.env.RAZORPAY_KEY_SECRET
 
   if (configured) {
     return crypto.createHash('sha256').update(`soma_entitlement:${configured}`).digest('hex')
@@ -63,7 +61,7 @@ function getEntitlementSecret() {
 
   if (!cachedFallbackSecret) {
     cachedFallbackSecret =
-      process.env.NODE_ENV === 'production'
+      process.env.NODE_ENV === 'production' || process.env.VERCEL
         ? crypto.randomBytes(32).toString('hex')
         : 'soma_dev_entitlement_fallback_2026'
   }
@@ -73,7 +71,11 @@ function getEntitlementSecret() {
 /**
  * Validates selected class IDs and computes the authoritative server-side total.
  */
-export function computeServerOrderTotal(rawClassIds, rawCurrency = 'INR') {
+const DEFAULT_CATALOG = Object.fromEntries(
+  Object.entries(CANONICAL_CLASSES).map(([id, item]) => [id, { title: item.title, priceInr: item.priceInr, priceUsd: item.priceUsd }]),
+)
+
+export function computeServerOrderTotal(rawClassIds, rawCurrency = 'INR', catalog = DEFAULT_CATALOG) {
   const currency = String(rawCurrency || 'INR').toUpperCase() === 'USD' ? 'USD' : 'INR'
   const list = Array.isArray(rawClassIds) ? rawClassIds : []
   const uniqueIds = [...new Set(list.map((id) => String(id || '').trim()).filter(Boolean))]
@@ -86,11 +88,14 @@ export function computeServerOrderTotal(rawClassIds, rawCurrency = 'INR') {
   const items = []
 
   for (const id of uniqueIds) {
-    if (!Object.prototype.hasOwnProperty.call(CANONICAL_CLASSES, id)) {
-      return { ok: false, status: 400, error: `Invalid class identifier: ${id.slice(0, 32)}` }
+    if (!Object.prototype.hasOwnProperty.call(catalog, id)) {
+      return { ok: false, status: 400, error: `This class is not on sale right now: ${id.slice(0, 32)}` }
     }
-    const spec = CANONICAL_CLASSES[id]
-    const unitPrice = currency === 'USD' ? spec.priceUsd : spec.priceInr
+    const spec = catalog[id]
+    const unitPrice = Number(currency === 'USD' ? spec.priceUsd : spec.priceInr)
+    if (!Number.isFinite(unitPrice) || unitPrice <= 0) {
+      return { ok: false, status: 400, error: `This class has no ${currency} price yet.` }
+    }
     total += unitPrice
     items.push({ id, title: spec.title, price: unitPrice })
   }
@@ -111,8 +116,8 @@ export function computeServerOrderTotal(rawClassIds, rawCurrency = 'INR') {
 /**
  * Creates an authoritative Razorpay Order via Razorpay Orders API.
  */
-export async function createRazorpayGatewayOrder({ classIds, currency = 'INR', email = '', name = '', receipt = '' }) {
-  const pricing = computeServerOrderTotal(classIds, currency)
+export async function createRazorpayGatewayOrder({ classIds, currency = 'INR', email = '', name = '', receipt = '', catalog }) {
+  const pricing = computeServerOrderTotal(classIds, currency, catalog)
   if (!pricing.ok) return pricing
 
   const { keyId, keySecret, configured } = getRazorpayCredentials()
@@ -263,4 +268,26 @@ export function verifyEntitlementToken(token, requiredClassId) {
     return { valid: false }
   }
   return { valid: true, payload }
+}
+
+/**
+ * Refunds a captured Razorpay payment in full. Returns { ok, refundId } or { ok: false, error }.
+ */
+export async function refundRazorpayPayment(paymentId) {
+  const { keyId, keySecret, configured } = getRazorpayCredentials()
+  if (!configured) return { ok: false, status: 503, error: 'Razorpay keys are not set up yet.' }
+  if (!/^pay_[A-Za-z0-9]+$/.test(String(paymentId || ''))) {
+    return { ok: false, status: 400, error: 'This order has no Razorpay payment to refund.' }
+  }
+  const auth = Buffer.from(`${keyId}:${keySecret}`).toString('base64')
+  const response = await fetch(`https://api.razorpay.com/v1/payments/${paymentId}/refund`, {
+    method: 'POST',
+    headers: { Authorization: `Basic ${auth}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ speed: 'normal' }),
+  })
+  const data = await response.json().catch(() => ({}))
+  if (!response.ok || !data?.id) {
+    return { ok: false, status: response.status || 502, error: data?.error?.description || 'Razorpay could not start the refund.' }
+  }
+  return { ok: true, refundId: data.id, status: data.status }
 }

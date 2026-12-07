@@ -65,7 +65,8 @@ export async function resolveBunnyVideoId({ classId, lessonId }) {
       const doc = await col.findOne({ id: safeClass })
       if (doc) {
         if (safeLesson && Array.isArray(doc.lessons)) {
-          const lesson = doc.lessons.find((l) => l.id === safeLesson)
+          // The site names lessons "lesson-1"; the admin names them "<class>-lesson-1"
+          const lesson = doc.lessons.find((l) => l.id === safeLesson || l.id === `${safeClass}-${safeLesson}`)
           const lessonGuid = lesson?.bunnyVideoId || lesson?.video?.bunnyVideoId
           if (lessonGuid && SAFE_ID_PATTERN.test(String(lessonGuid))) {
             return String(lessonGuid)

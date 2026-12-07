@@ -1,7 +1,9 @@
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { XIcon } from '@phosphor-icons/react/dist/csr/X'
+import CustomSelect from '../components/ui/CustomSelect'
 import { useMediaUrl } from './media'
+import { useOptionalAdminData } from './store'
 
 // Shared admin building blocks, in the site's palette: paper, ink and moss, square corners.
 
@@ -19,6 +21,10 @@ export const button = {
 
 export const field =
   'w-full rounded-[2px] border border-[#D8CFC1] bg-[#FFFDF8] px-3 text-base text-soma-ink placeholder:text-[#9A8E80] focus:border-soma-moss focus:ring-1 focus:ring-soma-moss focus:outline-none sm:text-[0.9375rem]'
+
+export function AdminSelect({ className = 'h-11', ...props }) {
+  return <CustomSelect variant="admin" className={className} {...props} />
+}
 
 export const label = 'text-[0.75rem] font-semibold tracking-[0.08em] text-soma-clay-deep uppercase'
 
@@ -130,7 +136,10 @@ export function Toggle({ checked, onChange, label: text }) {
   )
 }
 
+// Only the local preview runs on sample data; the live admin shows real records
 export function SampleNote() {
+  const admin = useOptionalAdminData()
+  if (admin?.live) return null
   return <Tag tone="sand">Sample data</Tag>
 }
 

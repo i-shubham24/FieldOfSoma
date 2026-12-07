@@ -1,4 +1,5 @@
 import { images } from './images.js'
+import { overlayAbout } from './overlay.js'
 
 // About page. Updated with Kirti's verified story, training lineage, and teaching philosophy.
 
@@ -146,3 +147,5 @@ export const about = {
     secondary: { to: '/contact', label: 'Ask a question' },
   },
 }
+
+overlayAbout(about)

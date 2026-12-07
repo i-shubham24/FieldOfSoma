@@ -19,6 +19,7 @@ const EXPLORE = [
   { to: '/calendar', label: 'Calendar and Booking' },
   { to: '/about', label: 'About Kirti' },
   { to: '/articles', label: 'Writing' },
+  { to: '/collaborations', label: 'Collaborations' },
 ]
 
 export default function Footer() {
@@ -51,12 +52,12 @@ export default function Footer() {
               <p className="font-sans text-[0.8125rem] font-medium tracking-[0.02em] text-soma-ink/75">
                 Disciplines
               </p>
-              <ul className="mt-5 space-y-2.5">
+              <ul className="mt-3 md:mt-5 md:space-y-2.5">
                 {DISCIPLINES.map((item) => (
                   <li key={item.label}>
                     <Link
                       to={item.to}
-                      className="font-sans text-[0.9375rem] text-soma-ink transition-colors duration-300 hover:text-soma-moss"
+                      className="inline-flex min-h-11 items-center font-sans text-[0.9375rem] text-soma-ink transition-colors duration-300 hover:text-soma-moss md:min-h-0"
                     >
                       {item.label}
                     </Link>
@@ -70,12 +71,12 @@ export default function Footer() {
               <p className="font-sans text-[0.8125rem] font-medium tracking-[0.02em] text-soma-ink/75">
                 Explore
               </p>
-              <ul className="mt-5 space-y-2.5">
+              <ul className="mt-3 md:mt-5 md:space-y-2.5">
                 {EXPLORE.map((item) => (
                   <li key={item.label}>
                     <Link
                       to={item.to}
-                      className="font-sans text-[0.9375rem] text-soma-ink transition-colors duration-300 hover:text-soma-moss"
+                      className="inline-flex min-h-11 items-center font-sans text-[0.9375rem] text-soma-ink transition-colors duration-300 hover:text-soma-moss md:min-h-0"
                     >
                       {item.label}
                     </Link>
@@ -116,10 +117,10 @@ export default function Footer() {
               Somatic education is not medical treatment. Please keep seeing your doctor or
               therapist for any medical condition.
             </p>
-            <div className="flex flex-wrap gap-x-4 gap-y-1 text-[0.8125rem] text-soma-clay-deep lg:justify-end">
-              <Link to="/privacy" className="transition-colors hover:text-soma-ink">Privacy</Link>
-              <Link to="/terms" className="transition-colors hover:text-soma-ink">Terms</Link>
-              <Link to="/returns" className="transition-colors hover:text-soma-ink">Refunds</Link>
+            <div className="flex flex-wrap gap-x-5 text-[0.8125rem] text-soma-clay-deep lg:justify-end lg:gap-x-4 lg:gap-y-1">
+              <Link to="/privacy" className="inline-flex min-h-11 items-center transition-colors hover:text-soma-ink lg:min-h-0">Privacy</Link>
+              <Link to="/terms" className="inline-flex min-h-11 items-center transition-colors hover:text-soma-ink lg:min-h-0">Terms</Link>
+              <Link to="/returns" className="inline-flex min-h-11 items-center transition-colors hover:text-soma-ink lg:min-h-0">Refunds</Link>
             </div>
           </div>
         </div>

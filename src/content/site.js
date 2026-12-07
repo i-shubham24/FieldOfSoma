@@ -1,3 +1,5 @@
+import { overlaySite } from './overlay.js'
+
 // Site-wide content. Anything marked PLACEHOLDER is waiting on Kirti.
 
 export const site = {
@@ -8,6 +10,9 @@ export const site = {
   whatsapp: '+91 98992 90074',
   instagram: 'https://www.instagram.com/kah_chi_chi/',
 }
+
+// Kirti's own contact details from the admin, when published (see overlay.js)
+overlaySite(site)
 
 // The ways to reach Kirti, shown with monochrome icons in the menu, footer and contact page.
 export const contactLinks = [
@@ -48,6 +53,7 @@ export const footerGroups = [
     links: [
       { to: '/about', label: 'About Kirti' },
       { to: '/articles', label: 'Writing' },
+      { to: '/collaborations', label: 'Collaborations' },
       { to: '/contact', label: 'Contact' },
     ],
   },

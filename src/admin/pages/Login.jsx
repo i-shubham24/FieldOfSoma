@@ -1,50 +1,70 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { LockIcon } from '@phosphor-icons/react/dist/csr/Lock'
 import Wordmark from '../../components/layout/Wordmark'
 import { images } from '../../content/images'
-import { ADMIN_EMAIL } from '../sampleData'
-import { signIn } from '../session'
+import { previewAllowed, startPreview } from '../session'
 import useAdminTitle from '../useAdminTitle'
 import { button, field, label } from '../ui'
+
+async function post(url, body) {
+  const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+  const data = await res.json().catch(() => ({}))
+  return { res, data }
+}
 
 export default function Login() {
   useAdminTitle('Sign in')
   const navigate = useNavigate()
-  const [error, setError] = useState('')
+  const [params] = useSearchParams()
+  const [error, setError] = useState(params.get('expired') ? 'You were signed out. Please sign in again.' : '')
   const [busy, setBusy] = useState(false)
+  // After the password: the 6-digit code emailed to Kirti
+  const [challenge, setChallenge] = useState(null)
+  const [offline, setOffline] = useState(false)
 
-  const onSubmit = async (event) => {
+  const finish = () => navigate('/admin', { replace: true })
+
+  const onPassword = async (event) => {
     event.preventDefault()
+    const form = event.currentTarget
+    const email = form['admin-email'].value.trim()
+    const password = form['admin-password'].value
+    if (!email || !password) return setError('Enter your email and password.')
     setBusy(true)
     setError('')
-    const form = event.currentTarget
-    const email = form['admin-email']?.value
-    const password = form['admin-password']?.value
-
     try {
-      const res = await fetch('/api/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password }),
-      })
-      const data = await res.json()
-      if (res.ok && data.token) {
-        signIn(data.token)
-        navigate('/admin')
-        return
-      }
-      if (res.status === 429) {
-        setError('Too many login attempts. Please wait a minute.')
-        setBusy(false)
-        return
-      }
+      const { res, data } = await post('/api/auth/login', { email, password })
+      if (res.ok && data.step === 'code') return setChallenge({ id: data.challengeId, sentTo: data.sentTo })
+      if (res.ok && data.ok) return finish()
+      setError(data.error || 'Sign-in did not work. Please try again.')
     } catch {
-      // Offline fallback
+      setOffline(true)
+      setError('The server could not be reached. Check your connection and try again.')
+    } finally {
+      setBusy(false)
     }
-    // Preview fallback for development
-    signIn()
-    navigate('/admin')
+  }
+
+  const onCode = async (event) => {
+    event.preventDefault()
+    const code = event.currentTarget['admin-code'].value.replace(/\s/g, '')
+    setBusy(true)
+    setError('')
+    try {
+      const { res, data } = await post('/api/auth/verify-code', { challengeId: challenge.id, code })
+      if (res.ok && data.ok) return finish()
+      setError(data.error || 'That code did not work.')
+    } catch {
+      setError('The server could not be reached. Check your connection and try again.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const openPreview = () => {
+    startPreview()
+    finish()
   }
 
   return (
@@ -78,44 +98,82 @@ export default function Login() {
             </p>
           </div>
 
-          <form onSubmit={onSubmit} className="flex flex-col gap-5">
-            <div className="flex flex-col gap-2">
-              <label htmlFor="admin-email" className={label}>
-                Email
-              </label>
-              <input id="admin-email" type="email" autoComplete="email" defaultValue={ADMIN_EMAIL} className={`${field} h-12`} />
-            </div>
-            <div className="flex flex-col gap-2">
-              <label htmlFor="admin-password" className={label}>
-                Password
-              </label>
-              <input
-                id="admin-password"
-                type="password"
-                autoComplete="current-password"
-                placeholder="Your password"
-                className={`${field} h-12`}
-              />
-            </div>
-            {error ? (
-              <p className="text-xs text-red-700 bg-red-50 p-2 border border-red-200 rounded-[2px]" role="alert">
-                {error}
+          {challenge ? (
+            <form onSubmit={onCode} className="flex flex-col gap-5" noValidate>
+              <p className="text-[0.9375rem] leading-relaxed text-[#4A4038]">
+                We sent a 6-digit code to {challenge.sentTo}. It works for 10 minutes.
               </p>
-            ) : null}
-            <button type="submit" disabled={busy} className={`${button.primary} h-12 w-full`}>
-              {busy ? 'Signing in...' : 'Sign in'}
-            </button>
-          </form>
+              <div className="flex flex-col gap-2">
+                <label htmlFor="admin-code" className={label}>
+                  Code from the email
+                </label>
+                <input
+                  id="admin-code"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  pattern="[0-9 ]*"
+                  maxLength={7}
+                  autoFocus
+                  className={`${field} h-12 text-[1.25rem] tracking-[0.3em]`}
+                />
+              </div>
+              {error ? <ErrorNote>{error}</ErrorNote> : null}
+              <button type="submit" disabled={busy} className={`${button.primary} h-12 w-full`}>
+                {busy ? 'Checking...' : 'Sign in'}
+              </button>
+              <button type="button" onClick={() => { setChallenge(null); setError('') }} className="min-h-11 self-start text-[0.875rem] text-soma-clay-deep underline underline-offset-4">
+                Start again
+              </button>
+            </form>
+          ) : (
+            <form onSubmit={onPassword} className="flex flex-col gap-5" noValidate>
+              <div className="flex flex-col gap-2">
+                <label htmlFor="admin-email" className={label}>
+                  Email
+                </label>
+                <input id="admin-email" type="email" autoComplete="username" className={`${field} h-12`} />
+              </div>
+              <div className="flex flex-col gap-2">
+                <label htmlFor="admin-password" className={label}>
+                  Password
+                </label>
+                <input
+                  id="admin-password"
+                  type="password"
+                  autoComplete="current-password"
+                  placeholder="Your password"
+                  className={`${field} h-12`}
+                />
+              </div>
+              {error ? <ErrorNote>{error}</ErrorNote> : null}
+              <button type="submit" disabled={busy} className={`${button.primary} h-12 w-full`}>
+                {busy ? 'Signing in...' : 'Sign in'}
+              </button>
+              {previewAllowed && offline ? (
+                <button type="button" onClick={openPreview} className={`${button.outline} h-12 w-full`}>
+                  Open the sample admin (development only)
+                </button>
+              ) : null}
+            </form>
+          )}
 
           <div className="flex gap-3 rounded-[2px] border border-[#E4DCCF] bg-soma-linen px-4 py-3.5 text-[0.8125rem] leading-relaxed text-[#4A4038]">
             <LockIcon size={18} className="mt-0.5 shrink-0 text-soma-moss" aria-hidden="true" />
             <span>
-              Preview: sign-in is not connected yet, so any password opens the sample admin. When it is live, a
-              6-digit code is also emailed to you, so only you can get in.
+              Only you can sign in. After your password, we email you a 6-digit code, so your password alone is never
+              enough.
             </span>
           </div>
         </div>
       </div>
     </div>
+  )
+}
+
+function ErrorNote({ children }) {
+  return (
+    <p className="rounded-[2px] border border-red-200 bg-red-50 p-2.5 text-[0.8125rem] text-red-800" role="alert">
+      {children}
+    </p>
   )
 }

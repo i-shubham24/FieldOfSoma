@@ -23,6 +23,7 @@ export const MESSAGE_KINDS = [
   ['all', 'All'],
   ['message', 'Messages'],
   ['session', 'Session requests'],
+  ['collaboration', 'Collaborations'],
   ['class', 'Class enquiries'],
   ['notes', 'Field Notes'],
 ]
@@ -30,6 +31,7 @@ export const MESSAGE_KINDS = [
 export const KIND_LABEL = {
   message: 'Message',
   session: 'Session request',
+  collaboration: 'Collaboration',
   class: 'Class enquiry',
   notes: 'Field Notes',
 }
@@ -332,11 +334,27 @@ const settings = {
   policiesUpdated: '2026-10-25',
 }
 
+const collaborations = [
+  {
+    id: 'collab_sample_1',
+    status: 'New',
+    kind: 'Retreat',
+    timeline: 'Goa, February 2027',
+    name: 'Meera Kapoor',
+    email: 'meera.kapoor@example.com',
+    proposal:
+      'We are curating a five-day coastal movement and stillness retreat in February and would love to invite you to hold morning Tai Chi and afternoon Somatic Movement Therapy sessions.',
+    when: 'Today',
+    createdAt: '2026-10-25T09:00:00.000Z',
+  },
+]
+
 export function seedData() {
   return {
     version: DATA_VERSION,
     seededAt: Date.now(),
     messages,
+    collaborations,
     orders,
     members,
     reviews,

@@ -1,4 +1,5 @@
 import { images } from './images.js'
+import { overlayVoices } from './overlay.js'
 
 // Home page copy. The headline, subtext and practice summaries are Kirti's own words
 // (her "Website notes" doc). She asked for a minimal first page, so keep descriptions short.
@@ -103,6 +104,8 @@ export const voices = {
     },
   ],
 }
+
+overlayVoices(voices)
 
 export const invitation = {
   heading: 'Practise with Kirti',

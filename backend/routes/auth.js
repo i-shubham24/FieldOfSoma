@@ -1,110 +1,104 @@
-import crypto from 'node:crypto'
-import { createRateLimiter } from '../middleware/rateLimit.js'
-import { generateAdminToken, verifyAdminToken, revokeAdminToken, requireAdminAuth } from '../middleware/auth.js'
-import { getCollection, isDbConnected } from '../config/db.js'
+import { sendSimpleEmail, smtpConfigured } from '../mailer.js'
+import {
+  adminEmail,
+  createAdminSession,
+  destroyAdminSession,
+  getAdminSession,
+  isProduction,
+  passwordMode,
+  verifyAdminCredentials,
+} from '../middleware/auth.js'
+import { clientIp, createRateLimiter, hitLimit } from '../middleware/rateLimit.js'
+import { checkCode, createCode } from '../services/codes.js'
 
-const authLimiter = createRateLimiter({ bucket: 'auth_login', maxRequests: 8, windowMs: 60000 })
-const EXPECTED_EMAIL = process.env.ADMIN_EMAIL || 'info@fieldofsoma.com'
-const EXPECTED_PASS = process.env.ADMIN_PASSWORD || 'fieldofsoma2026'
-const EXPECTED_PASS_HASH = process.env.ADMIN_PASSWORD_HASH // Format: salt:hash using scrypt
+const loginLimiter = createRateLimiter({ bucket: 'auth_login', maxRequests: 8, windowMs: 60_000 })
+const codeLimiter = createRateLimiter({ bucket: 'auth_code', maxRequests: 10, windowMs: 60_000 })
 
-function verifyPassword(candidatePassword) {
-  if (EXPECTED_PASS_HASH && EXPECTED_PASS_HASH.includes(':')) {
-    const [salt, storedHash] = EXPECTED_PASS_HASH.split(':')
-    const candidateHash = crypto.scryptSync(String(candidatePassword), salt, 64).toString('hex')
-    const a = Buffer.from(candidateHash)
-    const b = Buffer.from(storedHash)
-    return a.length === b.length && crypto.timingSafeEqual(a, b)
-  }
-
-  const passBuffer = Buffer.from(String(candidatePassword))
-  const expectedBuffer = Buffer.from(EXPECTED_PASS)
-  return passBuffer.length === expectedBuffer.length && crypto.timingSafeEqual(passBuffer, expectedBuffer)
-}
+// The emailed code is on whenever email works, unless ADMIN_EMAIL_CODE=off
+const emailCodeOn = () => process.env.ADMIN_EMAIL_CODE !== 'off' && smtpConfigured()
 
 export default async function authRoutes(fastify) {
-  // 1. Admin login with rate limiting and timing-safe password comparison
-  fastify.post('/auth/login', { preHandler: authLimiter }, async (request, reply) => {
+  fastify.post('/auth/login', { preHandler: loginLimiter }, async (request, reply) => {
     const { email, password } = request.body || {}
 
-    if (!email || !password) {
-      reply.status(400)
-      return { ok: false, error: 'Email and password are required.' }
-    }
-
-    const emailMatch = String(email).trim().toLowerCase() === EXPECTED_EMAIL.toLowerCase()
-    const passMatch = verifyPassword(password)
-    const isValid = emailMatch && passMatch
-
-    if (!isValid) {
-      reply.status(401)
-      return { ok: false, error: 'Invalid email or password.' }
-    }
-
-    const token = generateAdminToken(email)
-
-    return {
-      ok: true,
-      token,
-      user: {
-        email: EXPECTED_EMAIL,
-        role: 'admin',
-      },
-    }
-  })
-
-  // 2. Verify current session
-  fastify.get('/auth/me', { preHandler: requireAdminAuth }, async (request) => {
-    return {
-      ok: true,
-      user: {
-        email: EXPECTED_EMAIL,
-        role: 'admin',
-        authorized: true,
-      },
-    }
-  })
-
-  // 3. Admin sign out
-  fastify.post('/auth/logout', async (request) => {
-    const authHeader = request.headers.authorization
-    if (authHeader && authHeader.startsWith('Bearer ')) {
-      const token = authHeader.slice(7).trim()
-      revokeAdminToken(token)
-    }
-    return { ok: true, message: 'Logged out successfully.' }
-  })
-
-  // 4. Privacy & Account Deletion (GDPR / Privacy Act compliance)
-  // Permanently anonymizes and purges identifying session records
-  const handleAccountDeletion = async (request, reply) => {
-    const authHeader = request.headers.authorization
-    let token = null
-    if (authHeader && authHeader.startsWith('Bearer ')) {
-      token = authHeader.slice(7).trim()
-    }
-
-    if (token) {
-      revokeAdminToken(token)
-    }
-
-    // If database is connected, purge sensitive logs or anonymize
-    if (isDbConnected()) {
-      const messagesCol = getCollection('messages')
-      if (messagesCol && request.body?.purgeEmail) {
-        await messagesCol.updateMany(
-          { email: request.body.purgeEmail },
-          { $set: { email: '[ANONYMIZED]', name: '[REDACTED]', phone: '' } },
-        )
+    if (!passwordMode()) {
+      reply.status(503)
+      return {
+        ok: false,
+        error: isProduction()
+          ? 'Sign-in is not set up yet. Add ADMIN_PASSWORD_HASH in Vercel.'
+          : 'Sign-in is not set up yet. Add ADMIN_PASSWORD to .env.local and restart the backend.',
       }
     }
-
-    return {
-      ok: true,
-      message: 'Account credentials and identifying session data permanently deleted and anonymized.',
+    if (!email || !password) {
+      reply.status(400)
+      return { ok: false, error: 'Enter your email and password.' }
     }
-  }
 
-  fastify.delete('/auth/me', { preHandler: requireAdminAuth }, handleAccountDeletion)
-  fastify.delete('/v1/auth/me', { preHandler: requireAdminAuth }, handleAccountDeletion)
+    // A second, slower limit per account, whatever address the tries come from
+    const perAccount = await hitLimit('auth_account', adminEmail(), { maxRequests: 20, windowMs: 3_600_000 })
+    if (!perAccount.allowed) {
+      reply.status(429)
+      return { ok: false, error: 'Too many sign-in tries. Please wait an hour, or reset the password.' }
+    }
+
+    if (!verifyAdminCredentials(email, password)) {
+      request.log.warn({ ip: clientIp(request) }, 'Admin sign-in failed')
+      reply.status(401)
+      return { ok: false, error: 'That email and password do not match.' }
+    }
+
+    if (emailCodeOn()) {
+      const { challengeId, code, minutes } = await createCode({ purpose: 'admin', email: adminEmail() })
+      try {
+        await sendSimpleEmail({
+          to: adminEmail(),
+          subject: `Your Field of Soma sign-in code: ${code}`,
+          heading: 'Your sign-in code',
+          paragraphs: [
+            `Your code is ${code}. It works for ${minutes} minutes.`,
+            'If you did not just try to sign in, someone may know your password. Please change it.',
+          ],
+        })
+      } catch (err) {
+        request.log.error(err, 'Could not send admin sign-in code')
+        reply.status(503)
+        return { ok: false, error: 'We could not email your sign-in code. Please try again in a minute.' }
+      }
+      return { ok: true, step: 'code', challengeId, sentTo: maskEmail(adminEmail()) }
+    }
+
+    await createAdminSession(reply, adminEmail())
+    return { ok: true, step: 'done', user: { email: adminEmail(), role: 'admin' } }
+  })
+
+  fastify.post('/auth/verify-code', { preHandler: codeLimiter }, async (request, reply) => {
+    const { challengeId, code } = request.body || {}
+    const result = await checkCode({ challengeId, code, purpose: 'admin' })
+    if (!result.ok) {
+      reply.status(401)
+      return result
+    }
+    await createAdminSession(reply, result.email)
+    return { ok: true, step: 'done', user: { email: result.email, role: 'admin' } }
+  })
+
+  fastify.get('/auth/me', async (request, reply) => {
+    const session = await getAdminSession(request)
+    if (!session) {
+      reply.status(401)
+      return { ok: false, error: 'Not signed in.' }
+    }
+    return { ok: true, user: { email: session.email, role: 'admin' }, expiresAt: session.expiresAt }
+  })
+
+  fastify.post('/auth/logout', async (request, reply) => {
+    await destroyAdminSession(request, reply)
+    return { ok: true }
+  })
+}
+
+function maskEmail(email) {
+  const [user, domain] = email.split('@')
+  return `${user.slice(0, 2)}${'•'.repeat(Math.max(1, user.length - 2))}@${domain}`
 }

@@ -17,7 +17,7 @@ import SearchPreview from '../SearchPreview'
 import { PRACTICES } from '../sampleData'
 import { useAdminData } from '../store'
 import useAdminTitle from '../useAdminTitle'
-import { AutoTextarea, button, field, label, Notice, panel, SampleNote, Tag, Toggle } from '../ui'
+import { AutoTextarea, AdminSelect, button, field, label, Notice, panel, SampleNote, Tag, Toggle } from '../ui'
 import { formatDuration, newId, rupees, slugify } from '../util'
 import NotFound from './NotFound'
 
@@ -285,21 +285,21 @@ function Editor({ id }) {
                 <label htmlFor="class-practice" className={label}>
                   Practice
                 </label>
-                <select id="class-practice" value={form.practiceName} onChange={set('practiceName')} className={`${field} h-11`}>
+                <AdminSelect id="class-practice" value={form.practiceName} onChange={set('practiceName')} className="h-11">
                   {PRACTICES.map((p) => (
                     <option key={p}>{p}</option>
                   ))}
-                </select>
+                </AdminSelect>
               </div>
               <div className="flex flex-col gap-2">
                 <label htmlFor="class-level" className={label}>
                   Level
                 </label>
-                <select id="class-level" value={form.level} onChange={set('level')} className={`${field} h-11`}>
+                <AdminSelect id="class-level" value={form.level} onChange={set('level')} className="h-11">
                   {LEVELS.map((l) => (
                     <option key={l}>{l}</option>
                   ))}
-                </select>
+                </AdminSelect>
               </div>
               <div className="flex flex-col gap-2">
                 <label htmlFor="class-length" className={label}>

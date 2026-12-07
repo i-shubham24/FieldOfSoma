@@ -112,8 +112,21 @@ export async function sendForm(subject, rawFields) {
   return { ok: false, reason: KEY ? 'failed' : 'not-connected', mailto, gmail }
 }
 
-// Field Notes sign-ups arrive as emails for now. When Kirti picks a newsletter provider
-// (Buttondown, MailerLite or Substack), swap this for its subscribe endpoint.
-export function subscribe(email) {
+// Field Notes sign-ups go to the website's own list (and on to Buttondown when it is set up).
+// If the server cannot be reached, the sign-up is sent as an email instead.
+export async function subscribe(email, source = 'Website') {
+  if (caughtBot()) return { ok: true }
+  try {
+    const response = await fetch('/api/subscribe', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: tidy(email), source: tidy(source).slice(0, 80) }),
+    })
+    const data = await response.json().catch(() => ({}))
+    if (response.ok && data.ok) return { ok: true }
+    if (response.status === 400) return { ok: false, reason: 'invalid', error: data.error }
+  } catch {
+    // fall through to the email route
+  }
   return sendForm('Field Notes subscription', { email })
 }

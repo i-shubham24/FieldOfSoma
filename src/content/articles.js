@@ -1,4 +1,5 @@
 import { images } from './images.js'
+import { overlayArticles } from './overlay.js'
 
 // Writing and newsletter. These short pieces are PLACEHOLDERS written for the site so the
 // page has a shape. They are marked as drafts until Kirti replaces them with her own
@@ -92,6 +93,9 @@ export const articles = {
     image: images.kirtiMeadowWind,
   },
 }
+
+// What Kirti published in the admin replaces the drafts (see overlay.js)
+overlayArticles(articles)
 
 export const allArticles = [articles.featured, ...articles.list]
 

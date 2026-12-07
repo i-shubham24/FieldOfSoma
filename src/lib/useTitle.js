@@ -77,7 +77,7 @@ export default function useTitle(titleOrOptions, maybeOptions = {}) {
     document.title = fullTitle
 
     setMeta('name', 'description', description)
-    setMeta('name', 'robots', noindex ? 'noindex, follow' : 'index, follow')
+    setMeta('name', 'robots', noindex ? 'noindex, follow' : 'index, follow, max-image-preview:large')
     if (keywords) setMeta('name', 'keywords', keywords)
 
     setMeta('property', 'og:title', fullTitle)
@@ -131,7 +131,17 @@ export default function useTitle(titleOrOptions, maybeOptions = {}) {
       }
     }
 
-    setJsonLd(finalSchema)
+    // The build already wrote this page's full structured data into the head. On the page a
+    // visitor (or Google) first opens, keep that copy alone, so nothing is listed twice.
+    // After moving to another page it no longer applies, so the app's own takes over.
+    const prerendered = document.querySelector('script[type="application/ld+json"][data-route]')
+    const here = path.replace(/(.)\/$/, '$1')
+    if (prerendered && prerendered.dataset.route === here) {
+      setJsonLd(null)
+    } else {
+      prerendered?.remove()
+      setJsonLd(finalSchema)
+    }
 
     return () => {
       const script = document.getElementById('route-json-ld')

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { PlusIcon } from '@phosphor-icons/react/dist/csr/Plus'
+import { fieldNotesCount } from '../stats'
 import { findPhoto, useAdminData } from '../store'
 import useAdminTitle from '../useAdminTitle'
 import { AdminPhoto, button, PageHeader, panel, SampleNote, Segmented, Tag } from '../ui'
@@ -11,11 +12,11 @@ export const readingTime = (text) => Math.max(1, Math.round(wordCount(text) / 20
 
 export default function WritingList() {
   useAdminTitle('Writing')
-  const { data } = useAdminData()
+  const { data, live, site } = useAdminData()
   const [status, setStatus] = useState('All')
   const pieces = [...data.writing].sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''))
   const visible = pieces.filter((w) => status === 'All' || w.status === status)
-  const subscribers = (data.members?.filter((m) => m.fieldNotes).length ?? 0) + data.messages.filter((m) => m.kind === 'notes').length
+  const subscribers = fieldNotesCount(data, site, live)
 
   return (
     <div className="flex flex-col gap-6">

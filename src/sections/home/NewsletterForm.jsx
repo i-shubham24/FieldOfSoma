@@ -21,6 +21,8 @@ export default function NewsletterForm() {
     const result = await subscribe(email)
     if (result.ok) {
       setStatus('done')
+    } else if (result.reason === 'invalid') {
+      setStatus('invalid')
     } else {
       setFallback(result)
       setStatus('fallback')

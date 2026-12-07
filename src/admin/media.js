@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react'
-import { getAdminAuthHeaders } from './session'
 import { newId } from './util'
 
 // Videos and photos uploaded in the admin.
@@ -271,7 +270,7 @@ export async function uploadVideo(file, { onProgress = () => {}, signal } = {}) 
     const signRes = await fetch('/api/videos/upload-url', {
       method: 'POST',
       signal,
-      headers: { 'Content-Type': 'application/json', ...getAdminAuthHeaders() },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ title: safeName(file.name).replace(/\.[^.]+$/, '') }),
     })
     const signData = await signRes.json().catch(() => ({}))
@@ -374,6 +373,29 @@ export async function uploadPhoto(file) {
   const blob = webp ?? file
 
   const id = newId('img_')
+  const base = {
+    id,
+    source: 'upload',
+    name: safeName(file.name).replace(/\.[^.]+$/, ''),
+    alt: '',
+    width,
+    height,
+    size: blob.size,
+    addedAt: Date.now(),
+  }
+
+  // Live: store it on the photo CDN, so the public website can show it too
+  try {
+    const res = await fetch('/api/admin/photos', { method: 'POST', headers: { 'Content-Type': blob.type || 'image/webp' }, body: blob })
+    const stored = await res.json().catch(() => ({}))
+    if (res.ok && stored.ok && stored.src) return { ...base, src: stored.src }
+    // 503 means storage is not set up yet: keep the photo in this browser instead
+    if (res.status !== 503 && res.status !== 404 && stored.error) throw new Error(stored.error)
+  } catch (error) {
+    // A network error (TypeError) means the server is out of reach: keep it locally
+    if (!(error instanceof TypeError)) throw error
+  }
+
   await putFile(id, blob)
 
   return {

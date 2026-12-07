@@ -3,6 +3,7 @@ import { ArrowLeftIcon } from '@phosphor-icons/react/dist/csr/ArrowLeft'
 import Reveal from '../components/motion/Reveal'
 import { PAGE_TOP } from '../lib/layout'
 import useTitle from '../lib/useTitle'
+import { livePolicies, livePoliciesUpdated } from '../content/overlay'
 
 const POLICIES = {
   privacy: {
@@ -109,7 +110,16 @@ const POLICIES = {
 export default function Policy({ policyKey }) {
   const location = useLocation()
   const key = policyKey || location.pathname.replace(/^\//, '') || 'privacy'
-  const policy = POLICIES[key] || POLICIES.privacy
+  const base = POLICIES[key] || POLICIES.privacy
+  // Text Kirti rewrote in the admin's Settings replaces the built-in version
+  const edited = livePolicies?.[base.slug === 'returns' ? 'refund' : base.slug]
+  const policy = edited
+    ? {
+        ...base,
+        lastUpdated: livePoliciesUpdated ? new Date(livePoliciesUpdated).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }) : base.lastUpdated,
+        sections: [{ heading: '', content: edited.split(/\n+/).map((p) => p.trim()).filter(Boolean) }],
+      }
+    : base
 
   useTitle({
     title: policy.seoTitle,
@@ -163,11 +173,11 @@ export default function Policy({ policyKey }) {
 
           <div className="mt-12 space-y-12">
             {policy.sections.map((section) => (
-              <Reveal key={section.heading}>
+              <Reveal key={section.heading || 'policy'}>
                 <section>
-                  <h2 className="font-display text-xl sm:text-2xl font-normal text-soma-ink">
-                    {section.heading}
-                  </h2>
+                  {section.heading ? (
+                    <h2 className="font-display text-xl sm:text-2xl font-normal text-soma-ink">{section.heading}</h2>
+                  ) : null}
                   <div className="mt-4 space-y-4 font-sans text-sm sm:text-base font-light leading-relaxed text-soma-ink/85">
                     {section.content.map((p) => (
                       <p key={p}>{p}</p>

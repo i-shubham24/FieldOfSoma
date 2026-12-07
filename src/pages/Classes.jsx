@@ -140,7 +140,7 @@ function CinemaSection({ item, isPurchased, inCart, onAddToCart, onPreview, onPl
 
             <div className="mt-4 flex items-center justify-between text-xs text-soma-clay-deep px-1">
               <span>{item.duration} • {item.level}</span>
-              <span>{item.rating} ★ ({item.ratingCount} reviews)</span>
+              {item.rating ? <span>{item.rating} ★ ({item.ratingCount} reviews)</span> : null}
             </div>
           </div>
 

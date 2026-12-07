@@ -19,8 +19,8 @@ import useTitle from '../lib/useTitle'
 import Honeypot from '../components/ui/Honeypot'
 import { pages } from '../content/seo'
 
-// Kirti's Cal.com or Calendly link, set in Vercel. See content/calendar.js.
-const BOOKING_URL = import.meta.env.VITE_BOOKING_URL
+// Kirti's Cal.com or Calendly link: from the admin's Settings when published, else from Vercel
+const BOOKING_URL = calendar.bookingUrl || import.meta.env.VITE_BOOKING_URL
 
 const classLabel = (row) => `${row.title}, ${row.day} ${row.time} (${row.format})`
 

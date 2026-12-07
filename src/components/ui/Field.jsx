@@ -1,4 +1,4 @@
-import { CaretDownIcon } from '@phosphor-icons/react/dist/csr/CaretDown'
+import CustomSelect from './CustomSelect'
 
 const labelClass = 'block text-label font-medium text-soma-clay-deep uppercase'
 
@@ -8,43 +8,50 @@ const controlClass =
 const shapes = {
   input: 'mt-1 h-12',
   textarea: 'mt-2 min-h-36 resize-y py-2 leading-[1.7]',
-  // A native select keeps keyboard use and the phone's own picker; only the arrow is drawn.
-  select: 'mt-1 h-12 cursor-pointer appearance-none pr-8',
 }
 
 // A labelled form control with an underline: label above, message below.
 // `as` picks the control: "input" (default), "textarea" or "select".
-export default function Field({ id, label, as = 'input', error, hint, children, ...rest }) {
+export default function Field({ id, label, as = 'input', error, hint, children, value, onChange, ...rest }) {
   const messageId = `${id}-message`
+  const labelId = `${id}-label`
   const message = error ?? hint
 
   const Control = as
 
   return (
     <div>
-      <label htmlFor={id} className={labelClass}>
+      <label id={labelId} htmlFor={id} className={labelClass}>
         {label}
       </label>
-      <div className="relative">
-        <Control
+      {as === 'select' ? (
+        <CustomSelect
           id={id}
-          name={id}
-          aria-invalid={error ? true : undefined}
-          aria-describedby={message ? messageId : undefined}
-          className={`${controlClass} ${shapes[as]}`}
-          {...rest}
+          ariaLabelledBy={labelId}
+          value={value}
+          onChange={onChange}
+          variant="editorial"
+          error={Boolean(error)}
+          describedBy={message ? messageId : undefined}
         >
           {children}
-        </Control>
-        {as === 'select' ? (
-          <CaretDownIcon
-            aria-hidden="true"
-            size={16}
-            weight="light"
-            className="pointer-events-none absolute top-1/2 right-0 -translate-y-1/2 text-soma-ink/70"
-          />
-        ) : null}
-      </div>
+        </CustomSelect>
+      ) : (
+        <div className="relative">
+          <Control
+            id={id}
+            name={id}
+            value={value}
+            onChange={onChange}
+            aria-invalid={error ? true : undefined}
+            aria-describedby={message ? messageId : undefined}
+            className={`${controlClass} ${shapes[as]}`}
+            {...rest}
+          >
+            {children}
+          </Control>
+        </div>
+      )}
       {message ? (
         <p
           id={messageId}

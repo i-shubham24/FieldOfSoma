@@ -14,10 +14,10 @@ const Checkout = lazy(() => import('./pages/Checkout'))
 const Calendar = lazy(() => import('./pages/Calendar'))
 const Articles = lazy(() => import('./pages/Articles'))
 const Article = lazy(() => import('./pages/Article'))
+const Collaborations = lazy(() => import('./pages/Collaborations'))
 const Contact = lazy(() => import('./pages/Contact'))
 const Policy = lazy(() => import('./pages/Policy'))
 const Login = lazy(() => import('./pages/Login'))
-const Signup = lazy(() => import('./pages/Signup'))
 const NotFound = lazy(() => import('./pages/NotFound'))
 const AdminApp = lazy(() => import('./admin/AdminApp'))
 
@@ -48,7 +48,7 @@ export default function App() {
         <Suspense fallback={<PageFallback />}>
           <Routes>
             <Route path="login" element={<Login />} />
-            <Route path="signup" element={<Signup />} />
+            <Route path="signup" element={<Navigate to="/login" replace />} />
             <Route path="admin/*" element={<AdminApp />} />
             <Route element={<PageShell />}>
               <Route index element={<Home />} />
@@ -69,6 +69,7 @@ export default function App() {
               <Route path="journal" element={<Navigate to="/articles" replace />} />
               <Route path="articles/:id" element={<Article />} />
               <Route path="journal/:id" element={<LegacyArticleRedirect />} />
+              <Route path="collaborations" element={<Collaborations />} />
               <Route path="contact" element={<Contact />} />
               <Route path="privacy" element={<Policy policyKey="privacy" />} />
               <Route path="terms" element={<Policy policyKey="terms" />} />
