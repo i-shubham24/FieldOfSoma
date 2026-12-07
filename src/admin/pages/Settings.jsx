@@ -6,6 +6,7 @@ import { useAdminData } from '../store'
 import useAdminTitle from '../useAdminTitle'
 import { AutoTextarea, button, field, FieldError, label, Notice, PageHeader, panel, SampleNote, Tag, Toggle } from '../ui'
 import { downloadFile, formatDate, isEmail, isWebLink, timeAgo, todayIso } from '../util'
+import { getAdminAuthHeaders } from '../session'
 
 const RAZORPAY_KEY = import.meta.env.VITE_RAZORPAY_KEY_ID || ''
 const FORMS_KEY = import.meta.env.VITE_WEB3FORMS_KEY || ''
@@ -103,6 +104,20 @@ export default function Settings() {
   const [settingsForm, setSettingsForm] = useState(data.settings)
   const [errors, setErrors] = useState({})
   const [notice, setNotice] = useState('')
+  const [serverStatus, setServerStatus] = useState(null)
+
+  useEffect(() => {
+    let active = true
+    fetch('/api/integrations/status', { headers: getAdminAuthHeaders() })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (active && json?.ok) setServerStatus(json)
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [])
 
   // After "Reset sample data" the forms start again from the fresh values
   useEffect(() => {
@@ -232,10 +247,30 @@ export default function Settings() {
           </div>
         </Card>
 
-        {/* Payments Section */}
-        <Card id="payments" title="Payments" intro="Classes are paid for through Razorpay: UPI, cards, net banking, and wallets.">
-          <div className="flex flex-wrap items-center gap-2 text-[0.875rem]">
-            Razorpay: {RAZORPAY_KEY ? <Status ok>Connected</Status> : <Status>Key not added yet</Status>}
+        {/* Payments and Video Hosting Section */}
+        <Card id="payments" title="Payments and video streaming" intro="Classes are paid through Razorpay (Indian UPI/cards and international Visa, Mastercard, Amex) and streamed securely through Bunny.net Stream.">
+          <div className="flex flex-col gap-2.5 text-[0.875rem]">
+            <div className="flex flex-wrap items-center gap-2">
+              Razorpay checkout: {RAZORPAY_KEY ? <Status ok>Client key set</Status> : <Status>Key not added yet</Status>}
+              {serverStatus?.razorpay ? (
+                serverStatus.razorpay.secretConfigured ? (
+                  <Status ok>Server verification ready</Status>
+                ) : (
+                  <Tag tone="sand">Add RAZORPAY_KEY_SECRET in Vercel</Tag>
+                )
+              ) : null}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              Bunny.net Stream:{' '}
+              {serverStatus?.bunny?.playbackConfigured ? (
+                <Status ok>
+                  {serverStatus.bunny.tokenAuthEnabled ? 'Connected (Token Auth active)' : 'Connected'}
+                </Status>
+              ) : (
+                <Tag tone="sand">Add BUNNY_STREAM_* keys in Vercel</Tag>
+              )}
+              {serverStatus?.bunny?.uploadConfigured ? <Status ok>Direct upload ready</Status> : null}
+            </div>
           </div>
         </Card>
 

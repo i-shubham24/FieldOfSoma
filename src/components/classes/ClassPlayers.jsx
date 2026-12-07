@@ -1,13 +1,14 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { motion } from 'motion/react'
 import { ArrowLeftIcon } from '@phosphor-icons/react/dist/csr/ArrowLeft'
 import { PlayIcon } from '@phosphor-icons/react/dist/csr/Play'
+import { getAccessTokenForClass, getOrders } from '../../lib/purchases'
 import useDialog from '../../lib/useDialog'
 
-// Turns a YouTube, Vimeo or direct video link into something the page can play.
-// Handles the shapes people copy from the address bar or a share button: youtu.be/ID?si=…,
-// watch?si=…&v=ID, /shorts/, /live/, and private Vimeo links that carry a hash.
+// Turns a Bunny Stream, YouTube, Vimeo or direct video link into something the page can play.
+// Handles the shapes people copy from the address bar or a share button: mediadelivery.net/embed,
+// youtu.be/ID?si=..., watch?si=...&v=ID, /shorts/, /live/, and private Vimeo links that carry a hash.
 function embedFor(url) {
   if (!url) return null
   let link
@@ -18,19 +19,23 @@ function embedFor(url) {
   }
   const host = link.hostname.replace(/^(www|m)\./, '')
 
+  if (host === 'iframe.mediadelivery.net' || host === 'player.mediadelivery.net') {
+    return { type: 'iframe', src: url, provider: 'bunny' }
+  }
+
   if (host === 'youtu.be' || host.endsWith('youtube.com') || host.endsWith('youtube-nocookie.com')) {
     const id =
       host === 'youtu.be'
         ? link.pathname.slice(1, 12)
         : link.searchParams.get('v') || link.pathname.match(/\/(?:embed|shorts|live|v)\/([\w-]{11})/)?.[1]
-    if (id && /^[\w-]{11}$/.test(id)) return { type: 'iframe', src: `https://www.youtube-nocookie.com/embed/${id}?rel=0` }
+    if (id && /^[\w-]{11}$/.test(id)) return { type: 'iframe', src: `https://www.youtube-nocookie.com/embed/${id}?rel=0`, provider: 'youtube' }
   }
 
   if (host.endsWith('vimeo.com')) {
     const match = link.pathname.match(/^\/(?:video\/)?(\d+)(?:\/([\da-f]+))?/)
     if (match) {
       const hash = match[2] || link.searchParams.get('h')
-      return { type: 'iframe', src: `https://player.vimeo.com/video/${match[1]}${hash ? `?h=${hash}` : ''}` }
+      return { type: 'iframe', src: `https://player.vimeo.com/video/${match[1]}${hash ? `?h=${hash}` : ''}`, provider: 'vimeo' }
     }
   }
 
@@ -45,9 +50,9 @@ function Player({ url, course, waiting }) {
       <iframe
         src={media.src}
         title={course.title}
-        allow="autoplay; fullscreen; picture-in-picture"
+        allow="accelerometer; gyroscope; autoplay; encrypted-media; fullscreen; picture-in-picture"
         allowFullScreen
-        className="absolute inset-0 h-full w-full"
+        className="absolute inset-0 h-full w-full border-0"
       />
     )
   }
@@ -135,6 +140,56 @@ export function FullVideoPlayerModal({ course, onClose }) {
   const lessons = course.curriculum ?? []
   const [active, setActive] = useState(0)
   const current = lessons[active]
+  const fallbackUrl = current?.videoUrl || course.videoUrl || ''
+  const [streamUrl, setStreamUrl] = useState(fallbackUrl)
+  const [loadingStream, setLoadingStream] = useState(true)
+
+  useEffect(() => {
+    let cancelled = false
+    const staticFallback = current?.videoUrl || course.videoUrl || ''
+    const accessToken = getAccessTokenForClass(course.id)
+    const matchingOrder = getOrders().find(
+      (order) => Array.isArray(order.classIds) && order.classIds.includes(course.id),
+    )
+
+    if (!accessToken && !matchingOrder) {
+      setStreamUrl(staticFallback)
+      setLoadingStream(false)
+      return undefined
+    }
+
+    setLoadingStream(true)
+    fetch('/api/videos/stream-url', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        classId: course.id,
+        lessonId: current?.id || '',
+        accessToken,
+        orderId: matchingOrder?.id || '',
+        email: matchingOrder?.email || '',
+      }),
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (cancelled) return
+        if (data?.ok && data?.streamUrl) {
+          setStreamUrl(data.streamUrl)
+        } else {
+          setStreamUrl(staticFallback)
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setStreamUrl(staticFallback)
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingStream(false)
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [course.id, course.videoUrl, current?.id, current?.videoUrl])
 
   return (
     <Shell label={`${course.title}, full class`} onClose={onClose} className="bg-stone-950">
@@ -158,11 +213,17 @@ export function FullVideoPlayerModal({ course, onClose }) {
         <div className="grid items-start gap-8 lg:grid-cols-12">
           <div className="space-y-4 lg:col-span-8">
             <div className="relative aspect-video w-full overflow-hidden border border-white/10 bg-black">
-              <Player
-                url={course.videoUrl}
-                course={course}
-                waiting="You own this class. Kirti is finishing the recording, and it will play here as soon as it is uploaded."
-              />
+              {loadingStream ? (
+                <div className="flex h-full items-center justify-center text-sm font-light text-white/75">
+                  Preparing your class stream...
+                </div>
+              ) : (
+                <Player
+                  url={streamUrl}
+                  course={course}
+                  waiting="You own this class. Kirti is finishing the recording, and it will play here as soon as it is uploaded."
+                />
+              )}
             </div>
             {current ? (
               <div className="space-y-2 border border-white/10 bg-white/5 p-6">

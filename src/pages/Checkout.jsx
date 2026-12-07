@@ -26,8 +26,8 @@ const METHODS = [
   },
   {
     id: 'card',
-    label: 'Credit or Debit Card (Visa, Mastercard, RuPay)',
-    hint: 'Indian and international cards',
+    label: 'Credit or Debit Card (Visa, Mastercard, RuPay, Amex)',
+    hint: 'Indian and international cards accepted worldwide',
   },
   {
     id: 'netbanking',
@@ -209,10 +209,12 @@ export default function Checkout() {
     payingRef.current = true
     setPaying(true)
     setPayError('')
+    const ids = items.map((item) => item.id)
     let result
     try {
       result = await pay({
-        amount: total,
+        classIds: ids,
+        currency: 'INR',
         name: details.name.trim(),
         email: details.email.trim(),
         method,
@@ -230,12 +232,14 @@ export default function Checkout() {
     }
 
     const placed = {
-      id: newOrderId(),
-      classIds: items.map((item) => item.id),
-      total,
+      id: result.orderId || newOrderId(),
+      classIds: ids,
+      total: result.total ?? total,
+      currency: result.currency || 'INR',
       name: details.name.trim(),
       email: details.email.trim(),
       paymentId: result.paymentId,
+      accessToken: result.accessToken || '',
       mode: result.mode,
       createdAt: new Date().toISOString(),
     }

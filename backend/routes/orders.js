@@ -1,15 +1,22 @@
 import crypto from 'node:crypto'
 import { getCollection, isDbConnected } from '../config/db.js'
 import { requireAdminAuth } from '../middleware/auth.js'
+import { createRateLimiter } from '../middleware/rateLimit.js'
+import {
+  handleCreatePaymentOrder,
+  handlePaymentWebhook,
+  handleVerifyPaymentOrder,
+} from '../services/handlers.js'
+import { CANONICAL_CLASS_PRICES } from '../services/razorpay.js'
 
-// Canonical class prices (INR) resolved strictly on the server
-const CANONICAL_CLASS_PRICES = {
-  'neck-shoulder-freedom': 600,
-  'lower-back-release': 600,
-  'standing-like-a-tree': 400,
-  'spine-stories': 500,
-  'the-easy-breath': 500,
-  'grounding-flow': 700,
+const paymentLimiter = createRateLimiter({ bucket: 'payments', maxRequests: 20, windowMs: 60000 })
+
+function sendHandlerResult(reply, result) {
+  const status = result?.status || (result?.ok === false ? 400 : 200)
+  const payload = result && typeof result === 'object' ? { ...result } : { ok: true }
+  delete payload.status
+  reply.status(status)
+  return payload
 }
 
 export default async function ordersRoutes(fastify) {
@@ -21,7 +28,19 @@ export default async function ordersRoutes(fastify) {
     return col.find({}).sort({ date: -1 }).toArray()
   })
 
-  // 2. Create Order with Server-Side Price Verification
+  // 2. Razorpay Order Creation (server-authoritative pricing)
+  fastify.post('/payments/create-order', { preHandler: paymentLimiter }, async (request, reply) => {
+    const result = await handleCreatePaymentOrder(request.body)
+    return sendHandlerResult(reply, result)
+  })
+
+  // 3. Razorpay Cryptographic Payment Verification & Entitlement Token Issuance
+  fastify.post('/payments/verify', { preHandler: paymentLimiter }, async (request, reply) => {
+    const result = await handleVerifyPaymentOrder(request.body)
+    return sendHandlerResult(reply, result)
+  })
+
+  // 4. Create Order directly (legacy / direct verified endpoint)
   fastify.post('/orders', async (request, reply) => {
     if (!isDbConnected()) {
       reply.status(503)
@@ -64,7 +83,9 @@ export default async function ordersRoutes(fastify) {
     }
 
     const col = getCollection('orders')
-    const orderId = payload.id ? String(payload.id).trim().slice(0, 80) : `SOMA_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`
+    const orderId = payload.id
+      ? String(payload.id).trim().slice(0, 80)
+      : `SOMA_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`
 
     // Idempotency and replay defense: prevent duplicate order creation or replayed IDs
     if (col) {
@@ -86,7 +107,7 @@ export default async function ordersRoutes(fastify) {
       currency: 'INR',
       status: 'Paid',
       paymentId: paymentId ? String(paymentId).slice(0, 100) : 'direct_verified',
-      mode: mode === 'live' ? 'live' : 'test',
+      mode: mode === 'live' || mode === 'razorpay' ? 'razorpay' : 'test',
       date: new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }),
       createdAt: new Date().toISOString(),
     }
@@ -95,7 +116,7 @@ export default async function ordersRoutes(fastify) {
     return { ok: true, item: doc }
   })
 
-  // 3. Update Order Status (Admin only)
+  // 5. Update Order Status (Admin only)
   fastify.patch('/orders/:id', { preHandler: requireAdminAuth }, async (request, reply) => {
     if (!isDbConnected()) return { ok: false, error: 'Database offline' }
     const col = getCollection('orders')
@@ -113,45 +134,16 @@ export default async function ordersRoutes(fastify) {
     return { ok: true }
   })
 
-  // 4. Payment Gateway Webhook Signature Verification
-  fastify.post('/webhooks/payment', async (request, reply) => {
-    const webhookSecret = process.env.PAYMENT_WEBHOOK_SECRET || process.env.RAZORPAY_WEBHOOK_SECRET
-    const signature = request.headers['x-razorpay-signature'] || request.headers['stripe-signature']
+  // 6. Payment Gateway Webhook Signature Verification (supports both /payments/webhook & /webhooks/payment)
+  const webhookHandler = async (request, reply) => {
+    const rawBodyString = typeof request.body === 'string' ? request.body : JSON.stringify(request.body || {})
+    const parsedBody = typeof request.body === 'object' ? request.body : JSON.parse(rawBodyString || '{}')
+    const signature = request.headers['x-razorpay-signature'] || request.headers['stripe-signature'] || ''
 
-    if (!webhookSecret) {
-      reply.status(501)
-      return { ok: false, error: 'Webhook secret not configured on server.' }
-    }
+    const result = await handlePaymentWebhook({ rawBodyString, parsedBody, signature })
+    return sendHandlerResult(reply, result)
+  }
 
-    if (!signature) {
-      reply.status(400)
-      return { ok: false, error: 'Missing webhook signature header.' }
-    }
-
-    // Verify HMAC signature against raw body
-    const rawBody = typeof request.body === 'string' ? request.body : JSON.stringify(request.body)
-    const expected = crypto.createHmac('sha256', webhookSecret).update(rawBody).digest('hex')
-
-    const isValid =
-      signature.length === expected.length &&
-      crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expected))
-
-    if (!isValid) {
-      reply.status(401)
-      return { ok: false, error: 'Invalid webhook signature.' }
-    }
-
-    const event = typeof request.body === 'object' ? request.body : JSON.parse(rawBody)
-
-    // Process event securely
-    if (isDbConnected()) {
-      const col = getCollection('orders')
-      if (col && event.payload?.payment?.entity?.order_id) {
-        const pOrderId = event.payload.payment.entity.order_id
-        await col.updateOne({ id: pOrderId }, { $set: { status: 'Paid', updatedAt: new Date().toISOString() } })
-      }
-    }
-
-    return { received: true }
-  })
+  fastify.post('/payments/webhook', webhookHandler)
+  fastify.post('/webhooks/payment', webhookHandler)
 }

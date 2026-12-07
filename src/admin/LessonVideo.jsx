@@ -11,7 +11,8 @@ import { formatBytes, formatDuration } from './util'
 const small = `${button.outline} min-h-9 px-3 text-[0.8125rem]`
 
 function Player({ video, onClose }) {
-  const { url, missing } = useMediaFile(video.sample ? null : video.id)
+  const isBunny = video.provider === 'bunny' && video.embedPreviewUrl
+  const { url, missing } = useMediaFile(video.sample || isBunny ? null : video.id)
   const poster = useMediaUrl(video.hasPoster ? `${video.id}:poster` : null)
   return (
     <Modal title={video.name} onClose={onClose} wide>
@@ -20,6 +21,16 @@ function Player({ video, onClose }) {
           This lesson uses a sample video, so there is no file to play in this preview. Upload the real recording with
           Replace, and it will play here.
         </p>
+      ) : isBunny ? (
+        <div className="relative aspect-video w-full overflow-hidden bg-soma-ink">
+          <iframe
+            src={video.embedPreviewUrl}
+            title={video.name}
+            allow="accelerometer; gyroscope; autoplay; encrypted-media; fullscreen; picture-in-picture"
+            allowFullScreen
+            className="absolute inset-0 h-full w-full border-0"
+          />
+        </div>
       ) : missing ? (
         <p className="text-[0.9375rem] leading-relaxed text-[#8E3519]">
           This video file is no longer in this browser. Upload it again with Replace.

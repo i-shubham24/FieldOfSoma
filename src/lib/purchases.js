@@ -1,19 +1,19 @@
 import { useEffect, useState } from 'react'
 
-// Orders and the classes they unlock, kept in this browser for now. When real accounts
-// arrive (Supabase or Clerk), these move to the server and follow the person's login.
-// This list only changes what the page shows. It must never be the thing that grants
-// access: anyone can edit their own browser storage. The server checks every purchase.
+// Orders, signed access tokens, and unlocked classes.
+// Client storage tracks UI state; actual paid video playback in ClassPlayers requests a
+// server-signed Bunny.net Stream URL authenticated via the verified `accessToken`.
 const PURCHASES_KEY = 'field_of_soma_purchases'
 const ORDERS_KEY = 'field_of_soma_orders'
+const TOKENS_KEY = 'field_of_soma_access_tokens'
 const EVENT = 'soma_purchases_changed'
 
-const read = (key) => {
+const read = (key, fallback = []) => {
   try {
-    const data = JSON.parse(localStorage.getItem(key) ?? '[]')
-    return Array.isArray(data) ? data : []
+    const data = JSON.parse(localStorage.getItem(key) ?? JSON.stringify(fallback))
+    return data && typeof data === 'object' ? data : fallback
   } catch {
-    return []
+    return fallback
   }
 }
 
@@ -26,23 +26,46 @@ const write = (key, value) => {
 }
 
 export function getPurchasedClasses() {
-  return read(PURCHASES_KEY)
+  const data = read(PURCHASES_KEY, [])
+  return Array.isArray(data) ? data : []
 }
 
 export function getOrders() {
-  return read(ORDERS_KEY)
+  const data = read(ORDERS_KEY, [])
+  return Array.isArray(data) ? data : []
 }
 
 export function getOrder(id) {
   return getOrders().find((order) => order.id === id)
 }
 
-// Saves a paid order and unlocks its classes. `order` is
-// { id, classIds, total, name, email, paymentId, mode, createdAt }.
+export function getAccessTokens() {
+  const data = read(TOKENS_KEY, {})
+  return data && !Array.isArray(data) ? data : {}
+}
+
+export function getAccessTokenForClass(classId) {
+  const tokens = getAccessTokens()
+  if (tokens[classId]) return tokens[classId]
+  const matchingOrder = getOrders().find(
+    (order) => order.accessToken && Array.isArray(order.classIds) && order.classIds.includes(classId),
+  )
+  return matchingOrder?.accessToken || ''
+}
+
+// Saves a paid order, unlocks its classes in the UI, and stores its signed server entitlement token.
 export function recordOrder(order) {
   write(ORDERS_KEY, [order, ...getOrders()])
   const owned = getPurchasedClasses()
   write(PURCHASES_KEY, [...owned, ...order.classIds.filter((id) => !owned.includes(id))])
+  if (order.accessToken) {
+    const tokens = getAccessTokens()
+    const nextTokens = { ...tokens }
+    for (const id of order.classIds) {
+      nextTokens[id] = order.accessToken
+    }
+    write(TOKENS_KEY, nextTokens)
+  }
   window.dispatchEvent(new Event(EVENT))
 }
 

@@ -18,6 +18,7 @@ import reviewsRoutes from './routes/reviews.js'
 import writingRoutes from './routes/writing.js'
 import settingsRoutes from './routes/settings.js'
 import syncRoutes from './routes/sync.js'
+import videosRoutes from './routes/videos.js'
 
 dotenv.config()
 dotenv.config({ path: '.env.local' })
@@ -47,7 +48,7 @@ fastify.addHook('preValidation', async (request, reply) => {
   const method = request.method
   if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
     // Webhook endpoints authenticate via cryptographic HMAC signatures
-    if (request.url.startsWith('/api/webhooks/')) return
+    if (request.url.startsWith('/api/webhooks/') || request.url.startsWith('/api/payments/webhook')) return
 
     const origin = request.headers.origin || request.headers.referer
     if (origin && process.env.NODE_ENV === 'production') {
@@ -132,6 +133,7 @@ await fastify.register(reviewsRoutes, { prefix: '/api' })
 await fastify.register(writingRoutes, { prefix: '/api' })
 await fastify.register(settingsRoutes, { prefix: '/api' })
 await fastify.register(syncRoutes, { prefix: '/api' })
+await fastify.register(videosRoutes, { prefix: '/api' })
 
 // Connect to MongoDB and start Fastify server
 async function start() {

@@ -1,16 +1,13 @@
 import { useEffect, useState } from 'react'
+import { getAdminAuthHeaders } from './session'
 import { newId } from './util'
 
 // Videos and photos uploaded in the admin.
 //
-// PREVIEW (now): files are checked, then kept in this browser with IndexedDB, so they play
-// and show after a reload. Nothing leaves the computer.
-//
-// LIVE (when the backend is connected), only uploadVideo and uploadPhoto change:
-// - Videos go to Bunny Stream as private videos. A Supabase edge function creates the video
-//   and signs the upload; the browser then sends the file in resumable pieces (tus), so a
-//   dropped connection carries on where it stopped. Bunny makes the streaming versions.
-// - Photos go to Supabase Storage as WebP, made here in the browser first (see uploadPhoto).
+// LIVE VIDEO HOSTING (Bunny.net Stream): uploadVideo calls /api/videos/upload-url to obtain
+// a presigned TUS signature and streams the recording straight to Bunny edge servers with
+// automatic 1080p/720p/480p HLS adaptive transcoding. If Bunny credentials are not yet
+// configured in environment variables, it falls back directly to IndexedDB preview storage.
 
 const DB_NAME = 'soma_admin_media'
 const STORE = 'files'
@@ -195,7 +192,69 @@ function readVideo(file, signal) {
   })
 }
 
-// Checks, reads and keeps a video. onProgress gets a number from 0 to 1.
+async function uploadViaBunnyTus(file, target, { onProgress, signal }) {
+  const { endpoint, libraryId, videoId, signature, expirationTime } = target
+  const authHeaders = {
+    AuthorizationSignature: signature,
+    AuthorizationExpire: String(expirationTime),
+    LibraryId: String(libraryId),
+    VideoId: String(videoId),
+  }
+
+  const metaPairs = [
+    `filetype ${btoa(unescape(encodeURIComponent(file.type || 'video/mp4')))}`,
+    `title ${btoa(unescape(encodeURIComponent(safeName(file.name))))}`,
+  ]
+
+  const createRes = await fetch(endpoint, {
+    method: 'POST',
+    signal,
+    headers: {
+      ...authHeaders,
+      'Tus-Resumable': '1.0.0',
+      'Upload-Length': String(file.size),
+      'Upload-Metadata': metaPairs.join(','),
+    },
+  })
+
+  if (!createRes.ok) {
+    throw new Error('Could not start Bunny Stream video upload.')
+  }
+
+  const locationHeader = createRes.headers.get('location') || ''
+  const uploadUrl = locationHeader.startsWith('http')
+    ? locationHeader
+    : new URL(locationHeader, endpoint).toString()
+
+  const CHUNK_SIZE = 5 * 1024 * 1024
+  let offset = 0
+
+  while (offset < file.size) {
+    if (signal?.aborted) throw new DOMException('Upload stopped', 'AbortError')
+    const chunk = file.slice(offset, Math.min(file.size, offset + CHUNK_SIZE))
+    const patchRes = await fetch(uploadUrl, {
+      method: 'PATCH',
+      signal,
+      headers: {
+        ...authHeaders,
+        'Tus-Resumable': '1.0.0',
+        'Upload-Offset': String(offset),
+        'Content-Type': 'application/offset+octet-stream',
+      },
+      body: chunk,
+    })
+
+    if (!patchRes.ok) {
+      throw new Error('Video chunk upload was interrupted. Please try again.')
+    }
+
+    const returnedOffset = Number(patchRes.headers.get('upload-offset'))
+    offset = Number.isFinite(returnedOffset) && returnedOffset > offset ? returnedOffset : offset + chunk.size
+    onProgress(Math.min(0.99, offset / file.size))
+  }
+}
+
+// Checks, reads and uploads a video (Bunny.net Stream when configured, local IndexedDB preview otherwise).
 export async function uploadVideo(file, { onProgress = () => {}, signal } = {}) {
   const problem = checkVideo(file)
   if (problem) throw new Error(problem)
@@ -207,7 +266,44 @@ export async function uploadVideo(file, { onProgress = () => {}, signal } = {}) 
   const info = await readVideo(file, signal)
   if (signal?.aborted) throw new DOMException('Upload stopped', 'AbortError')
 
-  // Preview: show the transfer at a steady speed, then keep the file in this browser.
+  let bunnyTarget = null
+  try {
+    const signRes = await fetch('/api/videos/upload-url', {
+      method: 'POST',
+      signal,
+      headers: { 'Content-Type': 'application/json', ...getAdminAuthHeaders() },
+      body: JSON.stringify({ title: safeName(file.name).replace(/\.[^.]+$/, '') }),
+    })
+    const signData = await signRes.json().catch(() => ({}))
+    if (signRes.ok && signData?.ok && signData?.configured && signData?.videoId) {
+      bunnyTarget = signData
+    }
+  } catch {
+    // Offline or unconfigured: use local IndexedDB preview storage
+  }
+
+  if (bunnyTarget) {
+    await uploadViaBunnyTus(file, bunnyTarget, { onProgress, signal })
+    const id = newId('vid_')
+    if (info.poster) await putFile(`${id}:poster`, info.poster)
+    onProgress(1)
+    return {
+      id,
+      provider: 'bunny',
+      bunnyVideoId: bunnyTarget.videoId,
+      bunnyLibraryId: bunnyTarget.libraryId,
+      embedPreviewUrl: bunnyTarget.embedPreviewUrl || '',
+      name: safeName(file.name),
+      size: file.size,
+      duration: info.duration,
+      width: info.width,
+      height: info.height,
+      hasPoster: Boolean(info.poster),
+      uploadedAt: Date.now(),
+    }
+  }
+
+  // Fallback preview when Bunny credentials are not set yet: keep file locally in IndexedDB
   const seconds = Math.min(12, Math.max(1.5, file.size / (40 * 1024 ** 2)))
   const steps = Math.round(seconds * 10)
   for (let step = 1; step <= steps; step += 1) {
@@ -218,7 +314,6 @@ export async function uploadVideo(file, { onProgress = () => {}, signal } = {}) 
   const id = newId('vid_')
   await putFile(id, file)
   if (info.poster) await putFile(`${id}:poster`, info.poster)
-  // Cancelled while the file was being saved: take it back out
   if (signal?.aborted) {
     await Promise.all([deleteFile(id), deleteFile(`${id}:poster`)]).catch(() => {})
     throw new DOMException('Upload stopped', 'AbortError')
@@ -227,6 +322,7 @@ export async function uploadVideo(file, { onProgress = () => {}, signal } = {}) 
 
   return {
     id,
+    provider: 'local',
     name: safeName(file.name),
     size: file.size,
     duration: info.duration,

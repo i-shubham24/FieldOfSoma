@@ -2,6 +2,15 @@ import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import { sanitizePayload } from '../backend/middleware/sanitize.js'
 import { generateAdminToken, verifyAdminToken } from '../backend/middleware/auth.js'
+import {
+  computeServerOrderTotal,
+  issueEntitlementToken,
+  verifyEntitlementToken,
+  verifyRazorpayPaymentSignature,
+} from '../backend/services/razorpay.js'
+import { signBunnyEmbedUrl } from '../backend/services/bunny.js'
+import { handleCreateUploadUrl, handleGetStreamUrl } from '../backend/services/handlers.js'
+import { closeDatabase } from '../backend/config/db.js'
 
 console.log('=== FIELD OF SOMA ENTERPRISE SECURITY & PRODUCTION VERIFICATION ===\n')
 
@@ -190,4 +199,108 @@ runTest('Check 12: Upload a non-photo (Magic Byte Sniffing)', () => {
   assert.equal(sniffMock(fakePhoto), null)
 })
 
-console.log(`\nAll ${passedCount} security & production audit checks passed successfully!`)
+// 13. Razorpay Orders, Signature Verification & Multi-Currency Pricing Integrity
+runTest('Check 13: Razorpay Server-Side Pricing, Signature & Entitlement Token', () => {
+  process.env.RAZORPAY_KEY_ID = 'rzp_test_verify'
+  process.env.RAZORPAY_KEY_SECRET = 'secret_verify_key_123'
+
+  const inrPricing = computeServerOrderTotal(['neck-shoulder-freedom', 'grounding-flow'], 'INR')
+  assert.equal(inrPricing.ok, true)
+  assert.equal(inrPricing.total, 1300)
+  assert.equal(inrPricing.amountSubunits, 130000)
+
+  const usdPricing = computeServerOrderTotal(['neck-shoulder-freedom'], 'USD')
+  assert.equal(usdPricing.ok, true)
+  assert.equal(usdPricing.currency, 'USD')
+  assert.equal(usdPricing.total, 9)
+  assert.equal(usdPricing.amountSubunits, 900)
+
+  const invalidItem = computeServerOrderTotal(['non-existent-class'], 'INR')
+  assert.equal(invalidItem.ok, false)
+
+  const orderId = 'order_Test123456'
+  const paymentId = 'pay_Test789012'
+  const validSig = crypto
+    .createHmac('sha256', process.env.RAZORPAY_KEY_SECRET)
+    .update(`${orderId}|${paymentId}`)
+    .digest('hex')
+
+  assert.equal(
+    verifyRazorpayPaymentSignature({ orderId, paymentId, signature: validSig }),
+    true,
+  )
+  assert.equal(
+    verifyRazorpayPaymentSignature({ orderId, paymentId, signature: '0'.repeat(validSig.length) }),
+    false,
+  )
+
+  const token = issueEntitlementToken({
+    orderId,
+    paymentId,
+    email: 'student@example.com',
+    classIds: ['neck-shoulder-freedom'],
+    total: 600,
+  })
+  assert.equal(verifyEntitlementToken(token, 'neck-shoulder-freedom').valid, true)
+  assert.equal(verifyEntitlementToken(token, 'grounding-flow').valid, false)
+  assert.equal(verifyEntitlementToken(`${token}tampered`, 'neck-shoulder-freedom').valid, false)
+})
+
+// 14. Bunny.net Stream Token Authentication & Authorization Checks
+async function runAsyncChecks() {
+  try {
+    process.env.NODE_ENV = 'production'
+    process.env.BUNNY_STREAM_LIBRARY_ID = '987654'
+    process.env.BUNNY_STREAM_TOKEN_KEY = 'bunny_token_secret_xyz'
+    process.env.BUNNY_VIDEOS_JSON = JSON.stringify({
+      'neck-shoulder-freedom': 'abc12345-6789-4def-8123-456789abcdef',
+    })
+
+    // Reject SSRF/unsafe video IDs
+    assert.equal(signBunnyEmbedUrl('../../etc/passwd'), null)
+
+    // Verify valid token URL format
+    const signedUrl = signBunnyEmbedUrl('abc12345-6789-4def-8123-456789abcdef', { ttlSeconds: 3600 })
+    assert.ok(signedUrl.startsWith('https://iframe.mediadelivery.net/embed/987654/abc12345-6789-4def-8123-456789abcdef?'))
+    assert.ok(signedUrl.includes('token='))
+    assert.ok(signedUrl.includes('expires='))
+
+    // Unauthenticated student cannot stream paid class
+    const unauthRes = await handleGetStreamUrl({ classId: 'neck-shoulder-freedom' }, {})
+    assert.equal(unauthRes.ok, false)
+    assert.equal(unauthRes.status, 401)
+
+    // Verified student gets signed Bunny URL ONLY for purchased class
+    const token = issueEntitlementToken({
+      orderId: 'SOMA_1',
+      paymentId: 'pay_1',
+      email: 'student@example.com',
+      classIds: ['neck-shoulder-freedom'],
+      total: 600,
+    })
+    const authRes = await handleGetStreamUrl({ classId: 'neck-shoulder-freedom', accessToken: token }, {})
+    assert.equal(authRes.ok, true)
+    assert.equal(authRes.provider, 'bunny')
+    assert.ok(authRes.streamUrl.includes('iframe.mediadelivery.net/embed/987654/'))
+
+    const otherClassRes = await handleGetStreamUrl({ classId: 'grounding-flow', accessToken: token }, {})
+    assert.equal(otherClassRes.ok, false)
+    assert.equal(otherClassRes.status, 401)
+
+    // Unauthenticated user cannot presign Bunny uploads
+    const uploadUnauth = await handleCreateUploadUrl({ title: 'Hack' }, {})
+    assert.equal(uploadUnauth.ok, false)
+    assert.equal(uploadUnauth.status, 401)
+
+    console.log('[PASS] Check 14: Bunny.net Stream Token Signing, Entitlement & Upload Auth')
+    passedCount++
+    console.log(`\nAll ${passedCount} security, Razorpay & Bunny Stream checks passed successfully!`)
+  } catch (err) {
+    console.error('[FAIL] Check 14:', err.message)
+    process.exitCode = 1
+  } finally {
+    await closeDatabase().catch(() => {})
+  }
+}
+
+await runAsyncChecks()

@@ -4,11 +4,10 @@ import { images } from './images.js'
 // until Kirti records and prices her classes, so the page shows a draft note.
 //
 // Selling: classes go into the cart and are paid for at /checkout through Razorpay
-// (set VITE_RAZORPAY_KEY_ID in Vercel). Without a key, checkout runs in a labelled test mode.
-// Videos: `previewUrl` is the free sample and may be any public link (YouTube unlisted,
-// Vimeo or .mp4). Keep `videoUrl` EMPTY here: everything in this file is public, so a paid
-// class link placed here can be copied by anyone. Paid videos are served by the backend,
-// as short-lived signed links, only to people who bought the class (BACKEND_PLAN.md).
+// (server-verified orders supporting Indian UPI/cards and international cards).
+// Videos: `previewUrl` is the free sample (YouTube unlisted or direct preview link). Paid full
+// class streams are stored privately on Bunny.net Stream and issued via signed expiring tokens
+// from `/api/videos/stream-url` only after server-verified Razorpay checkout.
 
 export const classes = {
   intro: {
