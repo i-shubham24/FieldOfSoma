@@ -187,6 +187,21 @@ export async function createRazorpayGatewayOrder({ classIds, currency = 'INR', e
 }
 
 /**
+ * Reads an order back from Razorpay, so its classes and amount come from Razorpay itself.
+ */
+export async function fetchRazorpayOrder(orderId) {
+  const { keyId, keySecret, configured } = getRazorpayCredentials()
+  if (!configured || !/^order_[A-Za-z0-9]+$/.test(String(orderId || ''))) return null
+  const auth = Buffer.from(`${keyId}:${keySecret}`).toString('base64')
+  const response = await fetch(`https://api.razorpay.com/v1/orders/${orderId}`, {
+    headers: { Authorization: `Basic ${auth}` },
+  }).catch(() => null)
+  if (!response?.ok) return null
+  const data = await response.json().catch(() => null)
+  return data?.id === orderId ? data : null
+}
+
+/**
  * Timing-safe verification of Razorpay Checkout payment signature:
  * HMAC_SHA256(razorpay_order_id + "|" + razorpay_payment_id, RAZORPAY_KEY_SECRET)
  */

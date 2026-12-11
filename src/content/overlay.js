@@ -129,7 +129,7 @@ export function overlayCalendar(calendar) {
 export function overlaySite(site) {
   const profile = live?.profile
   if (!profile) return
-  for (const key of ['email', 'whatsapp', 'instagram']) if (profile[key]) site[key] = profile[key]
+  for (const key of ['email', 'whatsapp', 'instagram', 'address']) if (profile[key]) site[key] = profile[key]
   if (profile.name) site.person = profile.name
   if (profile.role) site.role = profile.role
 }

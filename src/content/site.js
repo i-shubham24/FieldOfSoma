@@ -9,6 +9,8 @@ export const site = {
   email: 'info@fieldofsoma.com',
   whatsapp: '+91 98992 90074',
   instagram: 'https://www.instagram.com/kah_chi_chi/',
+  // PLACEHOLDER: Kirti's address (city and state at least). Shown on Contact once filled in.
+  address: '',
 }
 
 // Kirti's own contact details from the admin, when published (see overlay.js)

@@ -19,6 +19,7 @@ export const contact = {
       href: `https://wa.me/${site.whatsapp.replace(/\D/g, '')}`,
       external: true,
     },
+    ...(site.address ? [{ term: 'Address', value: site.address }] : []),
     { term: 'Sessions', value: 'Online, and in person by arrangement' },
     { term: 'Time zone', value: 'IST (UTC+5:30)' },
     { term: 'Instagram', value: '@kah_chi_chi', href: site.instagram, external: true },

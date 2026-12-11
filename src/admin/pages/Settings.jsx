@@ -256,6 +256,9 @@ export default function Settings() {
               <ProfileField id="p-instagram" text="Instagram link" error={errors.instagram} hint="Full URL starting with https://">
                 <input id="p-instagram" type="url" value={profileForm.instagram} onChange={setProfile('instagram')} className={`${field} h-11`} />
               </ProfileField>
+              <ProfileField id="p-address" text="Address" hint="Shown on the Contact page. City and state are enough.">
+                <input id="p-address" value={profileForm.address || ''} onChange={setProfile('address')} autoComplete="street-address" className={`${field} h-11`} />
+              </ProfileField>
             </div>
           </div>
         </Card>

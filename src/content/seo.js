@@ -196,6 +196,13 @@ export const pages = {
       'Learn about our 7-day satisfaction money-back guarantee on recorded movement classes and fair cancellation policy for private sessions at Field of Soma.',
     schema: getFullSchemasForRoute('/returns'),
   },
+  shipping: {
+    path: '/shipping',
+    title: 'Shipping & Delivery Policy',
+    description:
+      'How Field of Soma delivers recorded classes and sessions: digital access by email right after payment, with nothing physical to ship.',
+    schema: getFullSchemasForRoute('/shipping'),
+  },
   // Kept out of search results
   cart: { path: '/cart', title: 'Your Cart', noindex: true },
   checkout: { path: '/checkout', title: 'Checkout', noindex: true },

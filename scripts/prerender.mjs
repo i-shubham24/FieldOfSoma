@@ -179,6 +179,7 @@ ${allArticles.map((a) => `- [${a.title}](${BASE}/articles/${a.id}): ${line(a.exc
 
 - [Full text of this site](${BASE}/llms-full.txt)
 - [Refund and cancellation policy](${BASE}/returns)
+- [Shipping and delivery policy](${BASE}/shipping)
 - [Terms](${BASE}/terms)
 `
 
@@ -256,7 +257,7 @@ ${allArticles
 
 ## Policies
 
-Refunds and cancellations: ${BASE}/returns. Terms: ${BASE}/terms. Privacy: ${BASE}/privacy.
+Refunds and cancellations: ${BASE}/returns. Delivery: ${BASE}/shipping. Terms: ${BASE}/terms. Privacy: ${BASE}/privacy.
 `
 
 writeFileSync(join(dist, 'llms.txt'), llms)

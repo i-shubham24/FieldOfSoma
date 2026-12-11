@@ -105,6 +105,34 @@ const POLICIES = {
       },
     ],
   },
+  shipping: {
+    slug: 'shipping',
+    title: 'Shipping & Delivery Policy',
+    seoTitle: 'Shipping & Delivery Policy | Field of Soma',
+    seoDescription: 'How Field of Soma delivers recorded classes and sessions: digital access by email right after payment, with nothing physical to ship.',
+    lastUpdated: 'December 2026',
+    sections: [
+      {
+        heading: 'Nothing physical to ship',
+        content: [
+          'Field of Soma sells digital classes and movement sessions only. We do not ship any physical products, so there are no shipping charges.',
+        ],
+      },
+      {
+        heading: 'Recorded classes',
+        content: [
+          'Your class opens right after your payment goes through. We also email you a receipt with a link to your classes. On a new phone or computer, sign in with the same email and we send you a code to open them.',
+          'If the email has not arrived within an hour, please check your spam folder, then write to info@fieldofsoma.com and we will sort it out the same day.',
+        ],
+      },
+      {
+        heading: 'Sessions',
+        content: [
+          'Online sessions happen on a video call. We send the link and time by email or WhatsApp once your booking is confirmed. In-person sessions are held at a place we agree on together.',
+        ],
+      },
+    ],
+  },
 }
 
 export default function Policy({ policyKey }) {

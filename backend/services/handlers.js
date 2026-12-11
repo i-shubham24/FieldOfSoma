@@ -5,6 +5,7 @@ import { sanitizePayload } from '../middleware/sanitize.js'
 import {
   computeServerOrderTotal,
   createRazorpayGatewayOrder,
+  fetchRazorpayOrder,
   getRazorpayCredentials,
   issueEntitlementToken,
   verifyEntitlementToken,
@@ -127,17 +128,35 @@ export async function handleVerifyPaymentOrder(rawBody) {
     return { ok: false, status: 401, error: 'Payment signature verification failed.' }
   }
 
-  // The server-signed intent fixes the classes and the amount at the moment the order was made
-  const intent = intentToken ? verifySignedPayload(intentToken) : null
-  if (intent && intent.kind === 'intent' && intent.rzpOrderId !== rzpOrderId) {
+  // The classes and amount must come from the server, never from the browser: first the
+  // server-signed intent, and if that is missing or expired, the order as Razorpay holds it.
+  // (Trusting the browser's list would let someone pay for one class and unlock them all.)
+  const signed = intentToken ? verifySignedPayload(intentToken) : null
+  const intent = signed?.kind === 'intent' ? signed : null
+  if (intent && intent.rzpOrderId !== rzpOrderId) {
     return { ok: false, status: 400, error: 'Order reference mismatch during verification.' }
   }
-  const verifiedIds = intent?.kind === 'intent' ? intent.classIds : classIds
-  const verifiedCurrency = intent?.kind === 'intent' ? intent.currency : currency
+
+  let verifiedIds
+  let verifiedCurrency
+  let paidTotal
+  if (intent) {
+    verifiedIds = intent.classIds
+    verifiedCurrency = intent.currency
+    paidTotal = intent.total
+  } else {
+    const rzpOrder = await fetchRazorpayOrder(rzpOrderId)
+    if (!rzpOrder) {
+      return { ok: false, status: 502, error: 'Your payment went through, but we could not confirm it just now. Please write to us with your payment ID and we will open your classes.' }
+    }
+    verifiedIds = String(rzpOrder.notes?.classIds || '').split(',').map((id) => id.trim()).filter(Boolean)
+    verifiedCurrency = rzpOrder.currency || 'INR'
+    paidTotal = Number(rzpOrder.amount || 0) / 100
+  }
 
   const pricing = computeServerOrderTotal(verifiedIds, verifiedCurrency, await getCatalog())
   if (!pricing.ok) return pricing
-  if (intent?.kind === 'intent' && Number.isFinite(intent.total)) pricing.total = intent.total
+  if (Number.isFinite(paidTotal) && paidTotal > 0) pricing.total = paidTotal
 
   const doc = orderRecord({
     id: `SOMA_${String(rzpOrderId).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48)}`,
@@ -182,7 +201,9 @@ export async function handlePaymentWebhook({ rawBodyString, parsedBody, signatur
   const match = { $or: [{ razorpayOrderId: rzpOrderId }, { id: `SOMA_${rzpOrderId}` }, ...(paymentId ? [{ paymentId }] : [])] }
 
   if (event.event === 'payment.failed') {
-    await col.updateOne(match, { $set: { status: 'Failed', updatedAt: new Date().toISOString() } })
+    // A failed earlier attempt can arrive after a later attempt on the same order succeeded,
+    // so it only marks orders that are not already paid or refunded.
+    await col.updateOne({ $and: [match, { status: { $nin: ['Paid', 'Refunded'] } }] }, { $set: { status: 'Failed', updatedAt: new Date().toISOString() } })
     return { ok: true, received: true }
   }
 
@@ -196,7 +217,7 @@ export async function handlePaymentWebhook({ rawBodyString, parsedBody, signatur
   if (event.event === 'payment.captured' || event.event === 'order.paid') {
     const existing = await col.findOne(match)
     if (existing) {
-      if (existing.status !== 'Paid') await col.updateOne({ id: existing.id }, { $set: { status: 'Paid', updatedAt: new Date().toISOString() } })
+      if (existing.status !== 'Paid' && existing.status !== 'Refunded') await col.updateOne({ id: existing.id }, { $set: { status: 'Paid', updatedAt: new Date().toISOString() } })
       return { ok: true, received: true }
     }
 

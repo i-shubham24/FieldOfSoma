@@ -121,6 +121,7 @@ export default function Footer() {
               <Link to="/privacy" className="inline-flex min-h-11 items-center transition-colors hover:text-soma-ink lg:min-h-0">Privacy</Link>
               <Link to="/terms" className="inline-flex min-h-11 items-center transition-colors hover:text-soma-ink lg:min-h-0">Terms</Link>
               <Link to="/returns" className="inline-flex min-h-11 items-center transition-colors hover:text-soma-ink lg:min-h-0">Refunds</Link>
+              <Link to="/shipping" className="inline-flex min-h-11 items-center transition-colors hover:text-soma-ink lg:min-h-0">Delivery</Link>
             </div>
           </div>
         </div>
