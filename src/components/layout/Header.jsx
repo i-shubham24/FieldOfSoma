@@ -51,6 +51,7 @@ export default function Header() {
   }, [location.key, location.pathname])
 
   const [overDark, setOverDark] = useState(false)
+  const [navBg, setNavBg] = useState('rgb(250, 246, 240)')
   const [hideLogo, setHideLogo] = useState(false)
 
 // Track scroll position for contrast over dark bands, and tuck the logo away near the footer
@@ -62,18 +63,28 @@ export default function Header() {
       rafId = requestAnimationFrame(() => {
         rafId = null
 
-        // 1. Dark sections contrast detection
-        const darkSections = document.querySelectorAll('[data-theme="dark"]')
-        let isDark = false
-        const headerY = 45 // Center height of fixed top bar
-
-        for (const section of darkSections) {
-          const rect = section.getBoundingClientRect()
-          if (rect.top <= headerY && rect.bottom >= headerY) {
-            isDark = true
+        // 1. The bar takes the background of whatever section sits just under it,
+        // and light or dark text to match
+        const headerEl = document.querySelector('header')
+        const probeY = (headerEl?.offsetHeight || 56) + 2
+        let bg = 'rgb(250, 246, 240)'
+        for (const el of document.elementsFromPoint(window.innerWidth / 2, probeY)) {
+          if (headerEl?.contains(el)) continue
+          // Over a photo or video, use the olive
+          if (/^(IMG|VIDEO|PICTURE|CANVAS)$/.test(el.tagName) || el.closest('[data-theme="dark"]') === el) {
+            const own = getComputedStyle(el).backgroundColor
+            bg = /^(IMG|VIDEO|PICTURE|CANVAS)$/.test(el.tagName) || !own || own === 'transparent' || /,\s*0\)$/.test(own) ? 'rgb(70, 89, 66)' : own
+            break
+          }
+          const color = getComputedStyle(el).backgroundColor
+          if (color && color !== 'transparent' && !/rgba\(.*,\s*0\)$/.test(color)) {
+            bg = color
             break
           }
         }
+        const [r, g, b] = (bg.match(/[\d.]+/g) || [250, 246, 240]).map(Number)
+        const isDark = (0.299 * r + 0.587 * g + 0.114 * b) / 255 < 0.55
+        setNavBg((prev) => (prev !== bg ? bg : prev))
         setOverDark((prev) => (prev !== isDark ? isDark : prev))
         
         // 2. Logo visibility: always shown on phones, elsewhere hidden just before the footer
@@ -147,10 +158,13 @@ export default function Header() {
   return (
     <>
       {/* Top bar: modern transparent navbar without background */}
-      <header className="fixed inset-x-0 top-0 z-50 pointer-events-none bg-transparent">
+      <header
+        className="fixed inset-x-0 top-0 z-50 pointer-events-none transition-colors duration-500"
+        style={{ backgroundColor: open ? 'transparent' : navBg }}
+      >
         {/* Masthead posture: compact on mobile, generous editorial on tabs and laptops */}
         <div
-          className={`shell flex items-center justify-between pt-3.5 pb-3.5 sm:pt-7 sm:pb-5 pointer-events-auto transition-colors duration-500 ${
+          className={`shell flex items-center justify-between py-2 sm:py-2.5 pointer-events-auto transition-colors duration-500 ${
             open
               ? 'text-soma-ink'
               : overDark
