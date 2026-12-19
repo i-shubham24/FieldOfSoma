@@ -46,6 +46,39 @@ function Intro() {
   )
 }
 
+function Meaning() {
+  const { heading, paragraphs, kirti } = somatics.meaning
+
+  return (
+    <section className="pt-24 md:pt-32">
+      <div className="shell">
+        <div className="mx-auto grid max-w-6xl gap-12 lg:grid-cols-12 lg:gap-8">
+          <div className="lg:col-span-4">
+            <Reveal as="h2" className="text-heading lg:sticky lg:top-28">
+              {heading}
+            </Reveal>
+          </div>
+          <div className="lg:col-span-7 lg:col-start-6">
+            <div className="max-w-[58ch] space-y-6 text-lede font-light text-soma-ink/85">
+              {paragraphs.map((paragraph) => (
+                <Reveal as="p" key={paragraph}>
+                  {paragraph}
+                </Reveal>
+              ))}
+            </div>
+            <Reveal
+              as="p"
+              className="mt-12 border-l-2 border-soma-moss pl-6 font-display text-[clamp(1.375rem,2.2vw,1.75rem)] leading-[1.4] text-soma-moss italic"
+            >
+              {kirti}
+            </Reveal>
+          </div>
+        </div>
+      </div>
+    </section>
+  )
+}
+
 function Problem() {
   const { heading, paragraphs, patternsHeading, patterns } = somatics.problem
   const [opening, ...rest] = paragraphs
@@ -256,6 +289,7 @@ export default function Somatics() {
   return (
     <>
       <Intro />
+      <Meaning />
       <Problem />
       <Difference />
       <Grounding />

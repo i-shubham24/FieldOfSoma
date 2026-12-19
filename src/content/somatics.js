@@ -11,6 +11,18 @@ export const somatics = {
     image: images.kirtiForestAwakening,
   },
 
+  // Kirti's own words (Website notes, Dec 2026), shown right after the intro image
+  meaning: {
+    heading: 'What Somatics means',
+    paragraphs: [
+      'Soma is a Greek word for "body": the physical body as part of the mind-body connection. In Sanskrit, Soma is a sacred ritual drink made from a plant, and a Vedic deity linked with strength, inspiration and the Moon.',
+      'Somatics is a field of bodywork, movement and therapy that focuses on how the body feels from the inside, and on the link between body and mind. It helps release physical tension and ease emotional distress.',
+      'Somatic movement is guided movement exploration. It works on posture and coordination and eases chronic stiffness, so the body comes back into better alignment.',
+    ],
+    kirti:
+      'In her work, Kirti draws on the Feldenkrais Method and Clinical Somatics to find ease and awareness in the body. The shifts in physical and energetic alignment come gradually and naturally, while the nervous system settles.',
+  },
+
   problem: {
     heading: 'What the body forgets',
     paragraphs: [

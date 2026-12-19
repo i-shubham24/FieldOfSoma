@@ -45,7 +45,7 @@
     },
     {
       "source": "/((?!api/|assets/|google-merchant\\.xml|feeds/|sitemap\\.xml|robots\\.txt|llms\\.txt|llms-full\\.txt|logo-512\\.png|icon-192\\.png|apple-touch-icon\\.png).*)",
-      "destination": "/index.html"
+      "destination": "/"
     }
   ],
   "headers": [
