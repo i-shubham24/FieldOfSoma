@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { LockIcon } from '@phosphor-icons/react/dist/csr/Lock'
+import { EyeIcon } from '@phosphor-icons/react/dist/csr/Eye'
+import { EyeSlashIcon } from '@phosphor-icons/react/dist/csr/EyeSlash'
 import Wordmark from '../../components/layout/Wordmark'
 import { images } from '../../content/images'
 import { previewAllowed, startPreview } from '../session'
@@ -19,6 +21,7 @@ export default function Login() {
   const [params] = useSearchParams()
   const [error, setError] = useState(params.get('expired') ? 'You were signed out. Please sign in again.' : '')
   const [busy, setBusy] = useState(false)
+  const [showPassword, setShowPassword] = useState(false)
   // After the password: the 6-digit code emailed to Kirti
   const [challenge, setChallenge] = useState(null)
   const [offline, setOffline] = useState(false)
@@ -137,13 +140,24 @@ export default function Login() {
                 <label htmlFor="admin-password" className={label}>
                   Password
                 </label>
-                <input
-                  id="admin-password"
-                  type="password"
-                  autoComplete="current-password"
-                  placeholder="Your password"
-                  className={`${field} h-12`}
-                />
+                <div className="relative">
+                  <input
+                    id="admin-password"
+                    type={showPassword ? 'text' : 'password'}
+                    autoComplete="current-password"
+                    placeholder="Your password"
+                    className={`${field} h-12 pr-12`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((v) => !v)}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    aria-pressed={showPassword}
+                    className="absolute inset-y-0 right-0 flex w-12 items-center justify-center text-soma-clay-deep transition-colors hover:text-soma-ink"
+                  >
+                    {showPassword ? <EyeSlashIcon size={20} aria-hidden="true" /> : <EyeIcon size={20} aria-hidden="true" />}
+                  </button>
+                </div>
               </div>
               {error ? <ErrorNote>{error}</ErrorNote> : null}
               <button type="submit" disabled={busy} className={`${button.primary} h-12 w-full`}>
