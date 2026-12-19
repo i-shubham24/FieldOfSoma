@@ -228,25 +228,42 @@ async function uploadViaBunnyTus(file, target, { onProgress, signal }) {
   const CHUNK_SIZE = 5 * 1024 * 1024
   let offset = 0
 
+  // A long upload on home wifi will hit the odd dropped connection. Each piece is retried a
+  // few times, first asking Bunny how much it already has, so one hiccup does not lose 2 GB.
+  const MAX_TRIES = 5
+  let tries = 0
   while (offset < file.size) {
     if (signal?.aborted) throw new DOMException('Upload stopped', 'AbortError')
     const chunk = file.slice(offset, Math.min(file.size, offset + CHUNK_SIZE))
-    const patchRes = await fetch(uploadUrl, {
-      method: 'PATCH',
-      signal,
-      headers: {
-        ...authHeaders,
-        'Tus-Resumable': '1.0.0',
-        'Upload-Offset': String(offset),
-        'Content-Type': 'application/offset+octet-stream',
-      },
-      body: chunk,
-    })
-
-    if (!patchRes.ok) {
-      throw new Error('Video chunk upload was interrupted. Please try again.')
+    let patchRes = null
+    try {
+      patchRes = await fetch(uploadUrl, {
+        method: 'PATCH',
+        signal,
+        headers: {
+          ...authHeaders,
+          'Tus-Resumable': '1.0.0',
+          'Upload-Offset': String(offset),
+          'Content-Type': 'application/offset+octet-stream',
+        },
+        body: chunk,
+      })
+    } catch (error) {
+      if (error?.name === 'AbortError') throw error
     }
 
+    if (!patchRes?.ok) {
+      tries += 1
+      if (tries >= MAX_TRIES) throw new Error('The internet connection kept dropping during the upload. Please try again.')
+      await wait(2000 * tries, signal)
+      // Ask Bunny where to carry on from
+      const head = await fetch(uploadUrl, { method: 'HEAD', signal, headers: { ...authHeaders, 'Tus-Resumable': '1.0.0' } }).catch(() => null)
+      const resumeAt = Number(head?.headers.get('upload-offset'))
+      if (head?.ok && Number.isFinite(resumeAt) && resumeAt >= 0) offset = resumeAt
+      continue
+    }
+
+    tries = 0
     const returnedOffset = Number(patchRes.headers.get('upload-offset'))
     offset = Number.isFinite(returnedOffset) && returnedOffset > offset ? returnedOffset : offset + chunk.size
     onProgress(Math.min(0.99, offset / file.size))
@@ -266,19 +283,28 @@ export async function uploadVideo(file, { onProgress = () => {}, signal } = {}) 
   if (signal?.aborted) throw new DOMException('Upload stopped', 'AbortError')
 
   let bunnyTarget = null
+  let signRes = null
   try {
-    const signRes = await fetch('/api/videos/upload-url', {
+    signRes = await fetch('/api/videos/upload-url', {
       method: 'POST',
       signal,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ title: safeName(file.name).replace(/\.[^.]+$/, '') }),
     })
+  } catch (error) {
+    if (error?.name === 'AbortError') throw error
+    // Server out of reach (local development without the backend): keep a browser preview
+  }
+  if (signRes) {
     const signData = await signRes.json().catch(() => ({}))
     if (signRes.ok && signData?.ok && signData?.configured && signData?.videoId) {
       bunnyTarget = signData
+    } else if (signRes.status === 401) {
+      throw new Error('You were signed out. Sign in again, then add the video.')
+    } else if (!(signRes.status === 503 && signData?.configured === false)) {
+      // Bunny is set up but said no: stop, rather than keep a copy only this browser can see
+      throw new Error(signData?.error ? `Bunny could not take the video: ${signData.error}` : 'The video could not be uploaded. Please try again.')
     }
-  } catch {
-    // Offline or unconfigured: use local IndexedDB preview storage
   }
 
   if (bunnyTarget) {
