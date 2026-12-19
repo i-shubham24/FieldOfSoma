@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
+// eslint-disable-next-line no-unused-vars -- used by the paused code notice below
 import { LockIcon } from '@phosphor-icons/react/dist/csr/Lock'
 import { EyeIcon } from '@phosphor-icons/react/dist/csr/Eye'
 import { EyeSlashIcon } from '@phosphor-icons/react/dist/csr/EyeSlash'
@@ -171,6 +172,7 @@ export default function Login() {
             </form>
           )}
 
+          {/* PAUSED with the emailed code (backend/routes/auth.js). Bring back when the code is on again.
           <div className="flex gap-3 rounded-[2px] border border-[#E4DCCF] bg-soma-linen px-4 py-3.5 text-[0.8125rem] leading-relaxed text-[#4A4038]">
             <LockIcon size={18} className="mt-0.5 shrink-0 text-soma-moss" aria-hidden="true" />
             <span>
@@ -178,6 +180,7 @@ export default function Login() {
               enough.
             </span>
           </div>
+          */}
         </div>
       </div>
     </div>
