@@ -251,6 +251,15 @@ export async function handlePaymentWebhook({ rawBodyString, parsedBody, signatur
 
 /* Video */
 
+// True only for a lesson marked as a free preview, in a published class, read from the database
+export async function isFreePreviewLesson(classId, lessonId) {
+  if (!/^[a-zA-Z0-9_-]{1,80}$/.test(classId) || !/^[a-zA-Z0-9_:-]{1,80}$/.test(lessonId)) return false
+  await ensureDb()
+  const doc = await getCollection('classes')?.findOne({ id: classId, status: 'Published' }, { projection: { lessons: 1 } })
+  const lesson = (doc?.lessons || []).find((l) => l.id === lessonId || l.id === `${classId}-${lessonId}`)
+  return lesson?.preview === true
+}
+
 export async function handleGetStreamUrl(rawBody, { isAdmin = false } = {}) {
   const body = sanitizePayload(rawBody || {})
   const classId = String(body.classId || '').trim()
@@ -283,7 +292,13 @@ export async function handleGetStreamUrl(rawBody, { isAdmin = false } = {}) {
     dbVerified = Boolean(match)
   }
 
-  if (!isAdmin && !tokenCheck.valid && !dbVerified) {
+  // A lesson Kirti marked "free preview", in a class that is on sale, plays for anyone
+  let previewOnly = false
+  if (!isAdmin && !tokenCheck.valid && !dbVerified && lessonId) {
+    previewOnly = await isFreePreviewLesson(classId, lessonId)
+  }
+
+  if (!isAdmin && !tokenCheck.valid && !dbVerified && !previewOnly) {
     return { ok: false, status: 401, error: 'Verified class purchase is required to stream video.' }
   }
 

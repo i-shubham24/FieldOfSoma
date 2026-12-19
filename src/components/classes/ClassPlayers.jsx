@@ -105,8 +105,30 @@ function Shell({ label, onClose, children, className = '' }) {
 const closeButton =
   'flex min-h-11 shrink-0 cursor-pointer items-center text-xs font-medium tracking-wider text-white/70 uppercase hover:text-white'
 
-export function VideoPreviewModal({ course, onClose }) {
-  const first = course.curriculum?.[0]
+// The free preview: the lesson that was clicked, else the first lesson marked as a preview.
+// Kirti's own classes stream it from Bunny (the server allows preview lessons for anyone);
+// the launch samples use their fixed preview link.
+export function VideoPreviewModal({ course, lesson, onClose }) {
+  const first = lesson || course.curriculum?.find((l) => l.previewable) || course.curriculum?.[0]
+  const [url, setUrl] = useState(course.previewUrl || '')
+
+  useEffect(() => {
+    if (course.previewUrl || !first?.previewable) return undefined
+    let cancelled = false
+    fetch('/api/videos/stream-url', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ classId: course.id, lessonId: first.id }),
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!cancelled && data?.ok && data?.streamUrl) setUrl(data.streamUrl)
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [course.id, course.previewUrl, first?.id, first?.previewable])
 
   return (
     <Shell label={`${course.title}, free preview`} onClose={onClose} className="bg-black">
@@ -120,7 +142,7 @@ export function VideoPreviewModal({ course, onClose }) {
       <div className="flex flex-1 items-center justify-center p-4 sm:p-8">
         <div className="relative aspect-video w-full max-w-5xl overflow-hidden border border-white/10 bg-black">
           <Player
-            url={course.previewUrl}
+            url={url}
             course={course}
             waiting="Kirti is recording this class. The free preview will appear here soon."
           />

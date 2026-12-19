@@ -134,6 +134,7 @@ export default function ClassDetail() {
   const course = classes.items.find((item) => item.id === id)
   const { isPurchased } = usePurchasedClasses()
   const [showPreview, setShowPreview] = useState(false)
+  const [previewLesson, setPreviewLesson] = useState(null)
   const [showFull, setShowFull] = useState(false)
 
   useTitle({
@@ -242,7 +243,10 @@ export default function ClassDetail() {
                               ) : lesson.previewable ? (
                                 <button
                                   type="button"
-                                  onClick={() => setShowPreview(true)}
+                                  onClick={() => {
+                                    setPreviewLesson(lesson)
+                                    setShowPreview(true)
+                                  }}
                                   className="min-h-8 cursor-pointer text-[0.75rem] font-semibold tracking-wider text-soma-moss uppercase hover:underline"
                                 >
                                   Free preview
@@ -306,7 +310,10 @@ export default function ClassDetail() {
                 <BuyBox
                   course={course}
                   owned={owned}
-                  onPreview={() => setShowPreview(true)}
+                  onPreview={() => {
+                    setPreviewLesson(null)
+                    setShowPreview(true)
+                  }}
                   onPlay={() => setShowFull(true)}
                 />
               </div>
@@ -316,7 +323,7 @@ export default function ClassDetail() {
       </section>
 
       <AnimatePresence>
-        {showPreview ? <VideoPreviewModal course={course} onClose={() => setShowPreview(false)} /> : null}
+        {showPreview ? <VideoPreviewModal course={course} lesson={previewLesson} onClose={() => setShowPreview(false)} /> : null}
       </AnimatePresence>
       <AnimatePresence>
         {showFull ? <FullVideoPlayerModal course={course} onClose={() => setShowFull(false)} /> : null}

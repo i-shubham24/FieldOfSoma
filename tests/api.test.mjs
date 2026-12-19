@@ -176,6 +176,22 @@ describe('with the database', () => {
     assert.equal(await db.getCollection('subscribers').countDocuments({ email: 'reader@example.com' }), 1)
   })
 
+  test('a free preview lesson plays for anyone; other lessons and draft classes stay locked', { skip: !online && 'no database' }, async () => {
+    const classes = db.getCollection('classes')
+    await classes.insertMany([
+      { id: 'preview-test', status: 'Published', lessons: [{ id: 'lp1', preview: true }, { id: 'lp2', preview: false }] },
+      { id: 'draft-test', status: 'Draft', lessons: [{ id: 'ld1', preview: true }] },
+    ])
+    const stream = (classId, lessonId) =>
+      call('POST', '/api/videos/stream-url', { body: { classId, lessonId }, ip: '10.0.6.1' })
+
+    assert.equal((await stream('preview-test', 'lp1')).statusCode, 200, 'preview lesson plays')
+    assert.equal((await stream('preview-test', 'lp2')).statusCode, 401, 'paid lesson stays locked')
+    assert.equal((await stream('preview-test', '')).statusCode, 401, 'no lesson named: locked')
+    assert.equal((await stream('draft-test', 'ld1')).statusCode, 401, 'draft class stays locked')
+    assert.equal((await stream('preview-test', 'nope')).statusCode, 401, 'unknown lesson stays locked')
+  })
+
   test('a buyer code works once, and a wrong code is refused', { skip: !online && 'no database' }, async () => {
     const { challengeId, code } = await createCode({ purpose: 'buyer', email: 'b@example.com' })
     const wrong = code === '000000' ? '111111' : '000000'
