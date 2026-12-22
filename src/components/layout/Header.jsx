@@ -183,7 +183,7 @@ export default function Header() {
                 : 'translate-y-0 opacity-100 pointer-events-auto'
             }`}
           >
-            <Wordmark className="text-[1.25rem] sm:text-[1.375rem] text-inherit" />
+            <Wordmark className="text-[1.25rem] max-[359px]:gap-2 max-[359px]:text-[1rem] max-[359px]:tracking-[0.12em] sm:text-[1.375rem] text-inherit" />
           </Link>
 
           {/* Right: the cart (once something is in it), then the menu button */}
