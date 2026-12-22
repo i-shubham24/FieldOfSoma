@@ -126,6 +126,28 @@ export async function buildApp() {
     })
   })
 
+  // Every route's address and method, so a known address asked with the wrong method can
+  // answer 405 Method Not Allowed instead of 404. (CORS preflight OPTIONS is left to its plugin.)
+  const routeMethods = []
+  app.addHook('onRoute', ({ method, url }) => {
+    const methods = (Array.isArray(method) ? method : [method]).filter((m) => m !== 'OPTIONS')
+    if (!methods.length || url.includes('*')) return
+    const pattern = new RegExp(`^${url.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/:[^/]+/g, '[^/]+')}/?$`)
+    routeMethods.push({ pattern, methods })
+  })
+
+  app.setNotFoundHandler(async (request, reply) => {
+    const path = request.url.split('?')[0]
+    const allowed = new Set(routeMethods.filter((route) => route.pattern.test(path)).flatMap((route) => route.methods))
+    if (allowed.size) {
+      return reply
+        .status(405)
+        .header('Allow', [...allowed].join(', '))
+        .send({ ok: false, error: 'This address does not accept that kind of request.' })
+    }
+    return reply.status(404).send({ ok: false, error: 'Not found.' })
+  })
+
   app.get('/api/health', async () => {
     await ensureDb()
     return {

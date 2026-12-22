@@ -187,7 +187,7 @@ export default function Contact() {
               {contact.details.map((detail) => (
                 <div
                   key={detail.term}
-                  className="grid grid-cols-[7rem_1fr] items-baseline gap-4 border-b border-soma-sand py-4"
+                  className="grid grid-cols-1 items-baseline gap-1 border-b border-soma-sand py-4 min-[360px]:grid-cols-[7rem_minmax(0,1fr)] min-[360px]:gap-4"
                 >
                   <dt className="text-label font-medium text-soma-clay-deep uppercase">
                     {detail.term}
