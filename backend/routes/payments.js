@@ -4,6 +4,7 @@ import {
   handleCreatePaymentOrder,
   handleGetStreamUrl,
   handlePaymentWebhook,
+  handleRecordFailedPayment,
   handleSubmitCollaboration,
   handleVerifyPaymentOrder,
 } from '../services/handlers.js'
@@ -49,6 +50,19 @@ export default async function paymentRoutes(fastify) {
     return sendResult(
       reply,
       await handleVerifyPaymentOrder({
+        ...(request.body || {}),
+        email: buyer.email,
+        name: buyer.name || request.body?.name || '',
+      }),
+    )
+  })
+
+  fastify.post('/payments/failed', { preHandler: paymentLimiter }, async (request, reply) => {
+    const buyer = await requireBuyer(request, reply)
+    if (!buyer) return { ok: false, error: 'Sign in required.' }
+    return sendResult(
+      reply,
+      await handleRecordFailedPayment({
         ...(request.body || {}),
         email: buyer.email,
         name: buyer.name || request.body?.name || '',

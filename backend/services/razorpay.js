@@ -238,7 +238,7 @@ export function verifyRazorpayWebhookSignature(rawBody, signature) {
   return { ok: true }
 }
 
-function signTokenPayload(payload) {
+export function signTokenPayload(payload) {
   const encoded = Buffer.from(JSON.stringify(payload)).toString('base64url')
   const sig = crypto.createHmac('sha256', getEntitlementSecret()).update(encoded).digest('base64url')
   return `${encoded}.${sig}`

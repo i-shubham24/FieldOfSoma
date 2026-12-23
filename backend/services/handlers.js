@@ -42,19 +42,32 @@ export async function handleCreatePaymentOrder(rawBody) {
 }
 
 // Saves a paid order once (by Razorpay payment ID) and, the first time only, emails the
-// buyer a receipt and Kirti a notice. Returns { order, created }.
+// buyer a receipt and Kirti a notice. Also upgrades an earlier Failed attempt on the same
+// order to Paid. Returns { order, created }.
 async function savePaidOrder(doc) {
   await ensureDb()
   const col = getCollection('orders')
   if (!col) return { order: doc, created: false, saved: false }
 
-  const result = await col.updateOne(
-    { $or: [{ id: doc.id }, { paymentId: doc.paymentId }] },
-    { $setOnInsert: doc },
-    { upsert: true },
-  )
-  const created = result.upsertedCount === 1
-  const order = created ? doc : await col.findOne({ $or: [{ id: doc.id }, { paymentId: doc.paymentId }] }, { projection: { _id: 0 } })
+  const existing = await col.findOne({ $or: [{ id: doc.id }, { paymentId: doc.paymentId }] }, { projection: { _id: 0 } })
+  let created = false
+  let order = existing
+  if (!existing) {
+    const result = await col.updateOne(
+      { $or: [{ id: doc.id }, { paymentId: doc.paymentId }] },
+      { $setOnInsert: doc },
+      { upsert: true },
+    )
+    created = result.upsertedCount === 1
+    order = created ? doc : await col.findOne({ $or: [{ id: doc.id }, { paymentId: doc.paymentId }] }, { projection: { _id: 0 } })
+  } else if (existing.status === 'Failed') {
+    await col.updateOne(
+      { id: existing.id, status: 'Failed' },
+      { $set: { ...doc, updatedAt: new Date().toISOString() }, $unset: { failureReason: '' } },
+    )
+    created = true
+    order = await col.findOne({ id: existing.id }, { projection: { _id: 0 } })
+  }
 
   if (created) {
     if (isEmail(order.email)) {
@@ -212,6 +225,55 @@ export async function handleVerifyPaymentOrder(rawBody) {
   return { ok: true, order, accessToken }
 }
 
+async function saveFailedOrder({ rzpOrderId = '', paymentId = '', name = '', email = '', pricing, method = '', reason = '' }) {
+  await ensureDb()
+  const col = getCollection('orders')
+  if (!col || !rzpOrderId) return { ok: false }
+  const id = `SOMA_${String(rzpOrderId).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48)}`
+  const existing = await col.findOne({ $or: [{ razorpayOrderId: rzpOrderId }, { id }] }, { projection: { _id: 0, status: 1 } })
+  if (existing && (existing.status === 'Paid' || existing.status === 'Refunded')) {
+    return { ok: true, skipped: true }
+  }
+  const doc = orderRecord({
+    id,
+    razorpayOrderId: rzpOrderId,
+    paymentId: paymentId || `fail_${Date.now().toString(36)}`,
+    name,
+    email,
+    pricing,
+    method,
+    status: 'Failed',
+    failureReason: reason,
+  })
+  if (existing) {
+    await col.updateOne({ id, status: { $nin: ['Paid', 'Refunded'] } }, { $set: { ...doc, updatedAt: new Date().toISOString() } })
+  } else {
+    await col.updateOne({ id }, { $setOnInsert: doc }, { upsert: true })
+  }
+  return { ok: true, id }
+}
+
+export async function handleRecordFailedPayment(rawBody) {
+  const body = sanitizePayload(rawBody || {})
+  const { razorpay_order_id: rzpOrderId, razorpay_payment_id: paymentId = '', intentToken, name = '', email = '', method = '', reason = '' } = body
+  const signed = intentToken ? verifySignedPayload(intentToken) : null
+  const intent = signed?.kind === 'intent' ? signed : null
+  if (!intent || (rzpOrderId && intent.rzpOrderId !== rzpOrderId)) {
+    return { ok: false, status: 400, error: 'Invalid payment attempt reference.' }
+  }
+  const pricing = computeServerOrderTotal(intent.classIds, intent.currency || 'INR', await getCatalog())
+  if (!pricing.ok) return pricing
+  return saveFailedOrder({
+    rzpOrderId: intent.rzpOrderId,
+    paymentId,
+    name,
+    email,
+    pricing,
+    method,
+    reason,
+  })
+}
+
 // Razorpay calls this after a payment, even when the buyer's browser closed before the
 // site could confirm it. A captured payment with no order yet gets its order here.
 export async function handlePaymentWebhook({ rawBodyString, parsedBody, signature }) {
@@ -231,9 +293,39 @@ export async function handlePaymentWebhook({ rawBodyString, parsedBody, signatur
   const match = { $or: [{ razorpayOrderId: rzpOrderId }, { id: `SOMA_${rzpOrderId}` }, ...(paymentId ? [{ paymentId }] : [])] }
 
   if (event.event === 'payment.failed') {
-    // A failed earlier attempt can arrive after a later attempt on the same order succeeded,
-    // so it only marks orders that are not already paid or refunded.
-    await col.updateOne({ $and: [match, { status: { $nin: ['Paid', 'Refunded'] } }] }, { $set: { status: 'Failed', updatedAt: new Date().toISOString() } })
+    const existing = await col.findOne(match)
+    if (existing) {
+      if (existing.status !== 'Paid' && existing.status !== 'Refunded') {
+        await col.updateOne(
+          { id: existing.id },
+          {
+            $set: {
+              status: 'Failed',
+              ...(payment.error_description ? { failureReason: String(payment.error_description).slice(0, 240) } : {}),
+              updatedAt: new Date().toISOString(),
+            },
+          },
+        )
+      }
+      return { ok: true, received: true }
+    }
+    const notes = { ...(payment.notes || {}), ...(rzpOrder.notes || {}) }
+    const ids = String(notes.classIds || '').split(',').map((id) => id.trim()).filter(Boolean)
+    const currency = String(payment.currency || rzpOrder.currency || 'INR').toUpperCase()
+    const pricing = computeServerOrderTotal(ids, currency, await getCatalog())
+    if (pricing.ok && rzpOrderId) {
+      const amount = Number(payment.amount || rzpOrder.amount || 0) / 100
+      if (amount > 0) pricing.total = amount
+      await saveFailedOrder({
+        rzpOrderId,
+        paymentId,
+        name: notes.customerName,
+        email: notes.customerEmail || payment.email,
+        pricing,
+        method: payment.method,
+        reason: payment.error_description || payment.error_reason || 'Payment failed',
+      })
+    }
     return { ok: true, received: true }
   }
 

@@ -150,6 +150,20 @@ export async function pay({ classIds = [], currency = 'INR', name, email, method
       })
       checkout.on('payment.failed', (response) => {
         lastFailure = response.error?.description || 'The payment did not go through.'
+        fetch('/api/payments/failed', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            razorpay_order_id: response.error?.metadata?.order_id || serverOrder.orderId,
+            razorpay_payment_id: response.error?.metadata?.payment_id || '',
+            intentToken: serverOrder.intentToken,
+            method,
+            reason: lastFailure,
+            name,
+            email,
+          }),
+        }).catch(() => {})
       })
       checkout.open()
     } catch {

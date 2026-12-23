@@ -353,12 +353,16 @@ export default function Checkout() {
             </div>
           ) : items.length === 0 ? (
             <div className="mt-14">
-              <h1 className="text-heading">Your cart is empty</h1>
+              <h1 className="text-heading">
+                {cart.items.length > 0 ? 'You already own these classes' : 'Your cart is empty'}
+              </h1>
               <p className="mt-4 max-w-[40ch] text-lede font-light text-soma-ink/80">
-                Add a recorded class to your cart to check out.
+                {cart.items.length > 0
+                  ? 'Every class in your cart is already unlocked in your account.'
+                  : 'Add a recorded class to your cart to check out.'}
               </p>
-              <Button to="/classes" arrow className="mt-8">
-                Browse classes
+              <Button to={cart.items.length > 0 ? '/classes?tab=my-videos' : '/classes'} arrow className="mt-8">
+                {cart.items.length > 0 ? 'Go to My Videos' : 'Browse classes'}
               </Button>
             </div>
           ) : (

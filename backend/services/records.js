@@ -103,7 +103,19 @@ export function catalogFromClasses(classes) {
 
 /* Orders */
 
-export function orderRecord({ id, razorpayOrderId, paymentId, name, email, pricing, method = '', mode = 'razorpay', createdAt = new Date() }) {
+export function orderRecord({
+  id,
+  razorpayOrderId,
+  paymentId,
+  name,
+  email,
+  pricing,
+  method = '',
+  mode = 'razorpay',
+  status = 'Paid',
+  failureReason = '',
+  createdAt = new Date(),
+}) {
   return {
     id,
     razorpayOrderId: razorpayOrderId ? clip(razorpayOrderId, 80) : undefined,
@@ -119,7 +131,8 @@ export function orderRecord({ id, razorpayOrderId, paymentId, name, email, prici
     promo: '',
     discount: 0,
     method: clip(method, 40),
-    status: 'Paid',
+    status,
+    ...(failureReason ? { failureReason: clip(failureReason, 240) } : {}),
     mode,
     date: displayDate(createdAt),
     createdAt: new Date(createdAt).toISOString(),

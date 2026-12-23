@@ -187,7 +187,7 @@ describe('with the database', () => {
     await classes.insertMany([
       { id: 'preview-test', status: 'Published', lessons: [{ id: 'lp1', preview: true }, { id: 'lp2', preview: false }] },
       { id: 'single-test', status: 'Published', video: { bunnyVideoId: 'paid-guid' }, previewVideo: { bunnyVideoId: 'preview-guid' } },
-      { id: 'timed-preview-test', status: 'Published', video: { bunnyVideoId: 'timed-guid' }, previewSeconds: 60 },
+      { id: 'timed-preview-test', status: 'Published', priceValue: 700, video: { bunnyVideoId: 'timed-guid' }, previewSeconds: 60 },
       { id: 'single-no-preview', status: 'Published', video: { bunnyVideoId: 'paid-guid-2' }, previewVideo: null, previewSeconds: 0 },
       { id: 'demo-only-test', status: 'Published', video: { id: 'sample-demo', sample: true } },
       { id: 'draft-test', status: 'Draft', lessons: [{ id: 'ld1', preview: true }], previewVideo: { bunnyVideoId: 'draft-preview' } },
@@ -292,6 +292,31 @@ describe('with the database', () => {
     const storedMember = adminData.members.find((m) => m.email === 'buyer-pass@example.com')
     assert.ok(storedMember, 'member saved in admin members collection')
     assert.equal(storedMember.passwordHash, undefined, 'passwordHash is stripped from admin payload')
+
+    const { signTokenPayload } = await import('../backend/services/razorpay.js')
+    const intentToken = signTokenPayload({
+      kind: 'intent',
+      rzpOrderId: 'order_FailTest1',
+      classIds: ['timed-preview-test'],
+      currency: 'INR',
+      total: 700,
+    })
+    const failRes = await call('POST', '/api/payments/failed', {
+      headers: { cookie: loginCookie },
+      body: {
+        razorpay_order_id: 'order_FailTest1',
+        razorpay_payment_id: 'pay_fail1',
+        intentToken,
+        method: 'upi',
+        reason: 'Bank declined',
+      },
+      ip: '10.0.2.16',
+    })
+    assert.equal(failRes.statusCode, 200)
+    const afterFail = JSON.parse((await asAdmin('GET', '/api/admin/data')).body).data
+    const failedOrder = afterFail.orders.find((o) => o.razorpayOrderId === 'order_FailTest1')
+    assert.ok(failedOrder, 'failed payment attempt saved to admin orders')
+    assert.equal(failedOrder.status, 'Failed')
   })
 
   test('with no email set up, buyer sign-in says so', { skip: !online && 'no database' }, async () => {
