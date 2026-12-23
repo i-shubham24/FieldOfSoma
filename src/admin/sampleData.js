@@ -207,7 +207,7 @@ const promos = [
 
 // Every photo the site already uses, so they can be picked for classes, writing and the profile.
 const photoName = (src) => src.split('/').pop().replace(/-\d+\.webp$/, '')
-const photos = Object.entries(images).map(([key, image]) => ({
+export const SITE_PHOTOS = Object.entries(images).map(([key, image]) => ({
   id: key,
   source: 'site',
   name: photoName(image.src),
@@ -215,6 +215,7 @@ const photos = Object.entries(images).map(([key, image]) => ({
   srcSet: image.srcSet,
   alt: image.alt,
 }))
+const photos = SITE_PHOTOS
 const photoIdFor = (image) => photos.find((p) => p.src === image?.src)?.id ?? null
 
 // Per-class figures. Lesson lists, prices and photos come from the site.

@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { clearFiles, removeUnusedFiles } from './media'
-import { DATA_VERSION, seedData } from './sampleData'
+import { DATA_VERSION, seedData, SITE_PHOTOS } from './sampleData'
 import { newId } from './util'
 
 // The admin's data. Every screen reads and changes it through useAdminData().
@@ -348,6 +348,7 @@ export function useAdminData() {
 export const useOptionalAdminData = () => useContext(AdminData)
 
 // Handy lookups used on several screens
-export const findPhoto = (data, id) => data.photos.find((p) => p.id === id) ?? null
+export const findPhoto = (data, id) =>
+  data.photos.find((p) => p.id === id) ?? SITE_PHOTOS.find((p) => p.id === id) ?? null
 export const classTitle = (data, id) => data.classes.find((c) => c.id === id)?.title ?? id
 export const lessonsMissingVideo = (c) => c.lessons.filter((lesson) => !lesson.video).length

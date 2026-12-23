@@ -56,7 +56,7 @@ export const about = {
   },
 
   lineage: {
-    heading: 'Training and lineage',
+    heading: 'Training and education',
     rows: [
       {
         field: 'Somatic Movement Therapy',

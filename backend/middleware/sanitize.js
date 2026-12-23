@@ -8,7 +8,7 @@ const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
  * prototype pollution keys, and dangerous dot-notation keys.
  */
 export function sanitizePayload(input) {
-  if (input === null || typeof input !== 'object') {
+  if (input === null || typeof input !== 'object' || Buffer.isBuffer(input)) {
     return input
   }
 
@@ -44,7 +44,7 @@ export function sanitizePayload(input) {
  * Fastify preValidation hook to sanitize request body, query, and params
  */
 export function sanitizeRequestHook(request, reply, done) {
-  if (request.body && typeof request.body === 'object') {
+  if (request.body && typeof request.body === 'object' && !Buffer.isBuffer(request.body)) {
     request.body = sanitizePayload(request.body)
   }
   if (request.query && typeof request.query === 'object') {

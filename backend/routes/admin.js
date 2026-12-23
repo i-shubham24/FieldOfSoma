@@ -8,7 +8,7 @@ import { verifyTransporter } from '../mailer.js'
 import { isProduction, requireAdminAuth } from '../middleware/auth.js'
 import { listBunnyVideos } from '../services/bunny.js'
 import { getIntegrationStatus, handleCreateUploadUrl } from '../services/handlers.js'
-import { storePhoto } from '../services/photos.js'
+import { listBunnyPhotos, storePhoto } from '../services/photos.js'
 import { refundRazorpayPayment } from '../services/razorpay.js'
 import { catalogFromClasses } from '../services/records.js'
 
@@ -193,6 +193,14 @@ export default async function adminRoutes(fastify) {
     const result = await storePhoto(request.body)
     if (!result.ok) return fail(reply, result.status || 400, result.error)
     return result
+  })
+
+  // Images already sitting in the Bunny Storage zone
+  fastify.get('/admin/photos/bunny', async (request, reply) => {
+    const result = await listBunnyPhotos()
+    const { status, ...payload } = result
+    if (status) reply.status(status)
+    return payload
   })
 
   // Erase one person's details from messages and sign-ups (privacy requests)

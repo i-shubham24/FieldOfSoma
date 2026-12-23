@@ -39,14 +39,16 @@ let cookie = ''
 await db.connectToDatabase()
 const online = db.isDbConnected()
 
-const call = (method, url, { body, headers = {}, ip } = {}) =>
-  app.inject({
+const call = (method, url, { body, headers = {}, ip } = {}) => {
+  const isRaw = typeof body === 'string' || Buffer.isBuffer(body)
+  return app.inject({
     method,
     url,
     remoteAddress: ip || '127.0.0.1',
-    headers: { origin: ORIGIN, ...(body !== undefined && typeof body !== 'string' ? { 'content-type': 'application/json' } : {}), ...headers },
-    payload: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body),
+    headers: { origin: ORIGIN, ...(body !== undefined && !isRaw ? { 'content-type': 'application/json' } : {}), ...headers },
+    payload: body === undefined ? undefined : isRaw ? body : JSON.stringify(body),
   })
+}
 
 const asAdmin = (method, url, options = {}) => call(method, url, { ...options, headers: { cookie, ...(options.headers || {}) } })
 
@@ -254,5 +256,58 @@ describe('with the database', () => {
     const adminData = JSON.parse((await asAdmin('GET', '/api/admin/data')).body).data
     assert.ok(adminData.collaborations.some((c) => c.email === 'asha@example.com' && c.kind === 'Retreat'))
     assert.ok(adminData.messages.some((m) => m.email === 'asha@example.com' && m.kind === 'collaboration'))
+  })
+
+  test('raw photo uploads reach photo storage as an intact Buffer', { skip: !online && 'no database' }, async () => {
+    const webp = Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('WEBP')])
+    const res = await asAdmin('POST', '/api/admin/photos', {
+      body: webp,
+      headers: { 'content-type': 'image/webp' },
+    })
+    const body = JSON.parse(res.body)
+    assert.notEqual(res.statusCode, 400, `Expected Buffer not to be mangled before storePhoto, got: ${body.error}`)
+    assert.match(String(body.error || ''), /Photo storage is not set up yet/i)
+  })
+
+  test('bunny storage photo listing requires auth and formats storage files when configured', { skip: !online && 'no database' }, async () => {
+    const unauth = await call('GET', '/api/admin/photos/bunny')
+    assert.equal(unauth.statusCode, 401)
+
+    const saved = {
+      BUNNY_STORAGE_ZONE: process.env.BUNNY_STORAGE_ZONE,
+      BUNNY_STORAGE_KEY: process.env.BUNNY_STORAGE_KEY,
+      BUNNY_STORAGE_CDN_HOST: process.env.BUNNY_STORAGE_CDN_HOST,
+    }
+    const realFetch = globalThis.fetch
+    process.env.BUNNY_STORAGE_ZONE = 'soma-zone'
+    process.env.BUNNY_STORAGE_KEY = 'secret-key'
+    process.env.BUNNY_STORAGE_CDN_HOST = 'soma-cdn.b-cdn.net'
+    globalThis.fetch = async (url) => {
+      const s = String(url)
+      if (s.endsWith('/soma-zone/photos/')) {
+        return new Response(
+          JSON.stringify([
+            { Path: '/soma-zone/photos/', ObjectName: 'sunrise-tai-chi.webp', Length: 12345, LastChanged: '2026-12-20T10:00:00Z', IsDirectory: false },
+          ]),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        )
+      }
+      return new Response(JSON.stringify([]), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }
+    try {
+      const res = await asAdmin('GET', '/api/admin/photos/bunny')
+      assert.equal(res.statusCode, 200)
+      const body = JSON.parse(res.body)
+      assert.equal(body.ok, true)
+      assert.equal(body.photos.length, 1)
+      assert.equal(body.photos[0].src, 'https://soma-cdn.b-cdn.net/photos/sunrise-tai-chi.webp')
+      assert.equal(body.photos[0].name, 'sunrise-tai-chi')
+    } finally {
+      globalThis.fetch = realFetch
+      for (const [k, v] of Object.entries(saved)) {
+        if (v === undefined) delete process.env[k]
+        else process.env[k] = v
+      }
+    }
   })
 })

@@ -40,3 +40,80 @@ export async function storePhoto(buffer) {
   const cdn = process.env.BUNNY_STORAGE_CDN_HOST.replace(/^https?:\/\//, '').replace(/\/$/, '')
   return { ok: true, src: `https://${cdn}/photos/${name}`, path: `photos/${name}`, bytes: buffer.length }
 }
+
+const IMAGE_FILE = /\.(webp|jpe?g|png|avif|gif)$/i
+
+function escapeRegex(value) {
+  return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+async function listStorageFolder({ host, zone, key, prefix }) {
+  const path = prefix ? `${encodeURIComponent(zone)}/${prefix.replace(/^\/+|\/+$/g, '')}/` : `${encodeURIComponent(zone)}/`
+  const res = await fetch(`https://${host}/${path}`, {
+    headers: { AccessKey: key, Accept: 'application/json' },
+  }).catch(() => null)
+  if (!res?.ok) return { ok: false, status: res?.status || 502, items: [] }
+  const items = await res.json().catch(() => null)
+  return { ok: true, status: 200, items: Array.isArray(items) ? items : [] }
+}
+
+/**
+ * Lists images already stored in the Bunny Storage zone (both root and /photos/),
+ * newest first, so the admin can pick photos uploaded via Bunny dashboard or earlier builds.
+ */
+export async function listBunnyPhotos() {
+  if (!bunnyStorageConfigured()) {
+    return { ok: false, configured: false, status: 503, error: 'Photo storage is not set up yet.' }
+  }
+
+  const host = process.env.BUNNY_STORAGE_HOST || 'storage.bunnycdn.com'
+  const zone = process.env.BUNNY_STORAGE_ZONE.trim()
+  const key = process.env.BUNNY_STORAGE_KEY
+  const cdn = process.env.BUNNY_STORAGE_CDN_HOST.replace(/^https?:\/\//, '').replace(/\/$/, '')
+
+  const [photosFolder, rootFolder] = await Promise.all([
+    listStorageFolder({ host, zone, key, prefix: 'photos' }),
+    listStorageFolder({ host, zone, key, prefix: '' }),
+  ])
+
+  if (!photosFolder.ok && !rootFolder.ok) {
+    return { ok: false, configured: true, status: 502, error: 'Could not read your Bunny storage folder. Please try again.' }
+  }
+
+  const zonePrefix = new RegExp(`^/${escapeRegex(zone)}/?`)
+  const seenSrc = new Set()
+  const listed = []
+
+  for (const entry of [...photosFolder.items, ...rootFolder.items]) {
+    if (!entry || entry.IsDirectory) continue
+    const fileName = String(entry.ObjectName || '').trim()
+    if (!fileName || !IMAGE_FILE.test(fileName)) continue
+
+    const rawDir = String(entry.Path || '').replace(zonePrefix, '').replace(/^\/+|\/+$/g, '')
+    const dirSegments = rawDir
+      ? rawDir
+          .split('/')
+          .filter(Boolean)
+          .map((seg) => encodeURIComponent(seg))
+      : []
+    const relativePath = [...dirSegments, encodeURIComponent(fileName)].join('/')
+    const src = `https://${cdn}/${relativePath}`
+    if (seenSrc.has(src)) continue
+    seenSrc.add(src)
+
+    const stamp = Date.parse(entry.LastChanged || entry.DateCreated || '') || 0
+    listed.push({
+      id: `bunny_${crypto.createHash('sha1').update(relativePath).digest('hex').slice(0, 12)}`,
+      source: 'upload',
+      name: fileName.replace(/\.[^.]+$/, ''),
+      src,
+      alt: '',
+      size: Number(entry.Length) || 0,
+      addedAt: stamp,
+      storagePath: rawDir ? `${rawDir}/${fileName}` : fileName,
+    })
+  }
+
+  listed.sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0))
+  return { ok: true, configured: true, photos: listed }
+}

@@ -1,8 +1,9 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { CheckIcon } from '@phosphor-icons/react/dist/csr/Check'
 import { MagnifyingGlassIcon } from '@phosphor-icons/react/dist/csr/MagnifyingGlass'
 import { UploadSimpleIcon } from '@phosphor-icons/react/dist/csr/UploadSimple'
 import { uploadPhoto } from './media'
+import { SITE_PHOTOS } from './sampleData'
 import { findPhoto, useAdminData } from './store'
 import { AdminPhoto, button, Modal, Notice } from './ui'
 
@@ -69,12 +70,48 @@ export function UploadPhotosButton({ onUploaded, multiple = true, children = 'Up
 }
 
 function PickerDialog({ value, onPick, onClose }) {
-  const { data } = useAdminData()
+  const { data, add } = useAdminData()
   const [query, setQuery] = useState('')
+  const [bunnyPhotos, setBunnyPhotos] = useState([])
+  const [loadingBunny, setLoadingBunny] = useState(true)
+
+  useEffect(() => {
+    let cancelled = false
+    fetch('/api/admin/photos/bunny', { credentials: 'same-origin' })
+      .then((res) => (res.ok ? res.json().catch(() => null) : null))
+      .then((body) => {
+        if (!cancelled && body?.ok && Array.isArray(body.photos)) {
+          setBunnyPhotos(body.photos)
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setLoadingBunny(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
   const q = query.trim().toLowerCase()
-  const list = [...data.photos]
+  const seenIds = new Set(data.photos.map((p) => p.id))
+  const seenSrcs = new Set(data.photos.map((p) => p.src).filter(Boolean))
+  const extraBunny = bunnyPhotos
+    .filter((p) => !seenIds.has(p.id) && (!p.src || !seenSrcs.has(p.src)))
+    .map((p) => ({ ...p, fromBunnyStorage: true }))
+  extraBunny.forEach((p) => seenIds.add(p.id))
+  const available = [...data.photos, ...extraBunny, ...SITE_PHOTOS.filter((p) => !seenIds.has(p.id))]
+  const list = available
     .sort((a, b) => (b.addedAt ?? 0) - (a.addedAt ?? 0))
     .filter((p) => !q || p.name.toLowerCase().includes(q) || (p.alt ?? '').toLowerCase().includes(q))
+
+  const choose = (photo) => {
+    if (photo.fromBunnyStorage) {
+      const { fromBunnyStorage: _unused, storagePath: _path, ...record } = photo
+      add('photos', record)
+    }
+    onPick(photo.id)
+  }
 
   return (
     <Modal title="Choose a photo" onClose={onClose} wide>
@@ -95,6 +132,9 @@ function PickerDialog({ value, onPick, onClose }) {
             Upload a new photo
           </UploadPhotosButton>
         </div>
+        {loadingBunny ? (
+          <p className="text-[0.75rem] text-soma-clay-deep">Checking Bunny storage for existing images…</p>
+        ) : null}
         <ul className="grid max-h-[60vh] gap-3 overflow-y-auto pr-1 [grid-template-columns:repeat(auto-fill,minmax(150px,1fr))]">
           {list.map((photo) => {
             const chosen = photo.id === value
@@ -102,7 +142,7 @@ function PickerDialog({ value, onPick, onClose }) {
               <li key={photo.id}>
                 <button
                   type="button"
-                  onClick={() => onPick(photo.id)}
+                  onClick={() => choose(photo)}
                   aria-pressed={chosen}
                   className={`group relative block w-full cursor-pointer overflow-hidden rounded-[2px] border-2 text-left ${chosen ? 'border-soma-moss' : 'border-transparent hover:border-[#C9BFB0]'}`}
                 >

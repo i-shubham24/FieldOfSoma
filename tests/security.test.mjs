@@ -95,6 +95,8 @@ describe('input', () => {
     assert.equal(clean.nested.$gt, undefined)
     assert.equal(clean.nested.ok, 'yes')
     assert.equal({}.admin, undefined)
+    const buf = Buffer.from([1, 2, 3])
+    assert.equal(Buffer.isBuffer(sanitizePayload(buf)), true)
   })
 
   test('only real photos are accepted', () => {
