@@ -99,8 +99,8 @@ function mapLiveClass(doc, base = {}, reviews = []) {
       : [],
     previewUrl: base.previewUrl || '',
     previewSeconds,
-    hasPreview: Boolean(doc.hasPreview || previewSeconds > 0 || doc.previewVideo || base.previewUrl || (doc.lessons || []).some((l) => l.preview)),
-    previewLength,
+    hasPreview: Boolean(previewSeconds > 0 || doc.previewVideo || base.previewUrl || (doc.lessons || []).some((l) => l.preview)),
+    previewLength: previewSeconds > 0 ? previewLength : '',
     videoUrl: '',
     sample,
   }

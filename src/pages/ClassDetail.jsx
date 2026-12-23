@@ -63,28 +63,40 @@ function BuyBox({ course, owned, onPreview, onPlay }) {
 
   return (
     <div className="border border-soma-sand bg-soma-paper p-6 shadow-sm sm:p-8">
-      <button
-        type="button"
-        onClick={owned ? onPlay : onPreview}
-        aria-label={owned ? `Play ${course.title}` : `Watch the free preview of ${course.title}`}
-        className="group relative block aspect-video w-full cursor-pointer overflow-hidden bg-soma-sand"
-      >
-        <img
-          src={course.image.src}
-          srcSet={course.image.srcSet}
-          sizes="(min-width: 1024px) 26rem, 100vw"
-          alt=""
-          className="photo h-full w-full object-cover transition-transform duration-700 group-hover:scale-105"
-        />
-        <span className="absolute inset-0 flex items-center justify-center bg-black/25 transition-colors group-hover:bg-black/35">
-          <span className="flex h-14 w-14 items-center justify-center bg-soma-paper text-soma-ink shadow-lg transition-transform group-hover:scale-110">
-            <PlayIcon size={24} weight="fill" aria-hidden="true" />
+      {owned || course.hasPreview ? (
+        <button
+          type="button"
+          onClick={owned ? onPlay : onPreview}
+          aria-label={owned ? `Play ${course.title}` : `Watch the free preview of ${course.title}`}
+          className="group relative block aspect-video w-full cursor-pointer overflow-hidden bg-soma-sand"
+        >
+          <img
+            src={course.image.src}
+            srcSet={course.image.srcSet}
+            sizes="(min-width: 1024px) 26rem, 100vw"
+            alt=""
+            className="photo h-full w-full object-cover transition-transform duration-700 group-hover:scale-105"
+          />
+          <span className="absolute inset-0 flex items-center justify-center bg-black/25 transition-colors group-hover:bg-black/35">
+            <span className="flex h-14 w-14 items-center justify-center bg-soma-paper text-soma-ink shadow-lg transition-transform group-hover:scale-110">
+              <PlayIcon size={24} weight="fill" aria-hidden="true" />
+            </span>
           </span>
-        </span>
-        <span className="absolute bottom-3 left-3 bg-soma-ink/80 px-2.5 py-1 text-[0.75rem] font-medium tracking-wider text-white uppercase">
-          {owned ? 'Play class' : course.previewLength ? `Preview (${course.previewLength})` : 'Preview this class'}
-        </span>
-      </button>
+          <span className="absolute bottom-3 left-3 bg-soma-ink/80 px-2.5 py-1 text-[0.75rem] font-medium tracking-wider text-white uppercase">
+            {owned ? 'Play class' : course.previewLength ? `Preview (${course.previewLength})` : 'Preview this class'}
+          </span>
+        </button>
+      ) : (
+        <div className="relative aspect-video w-full overflow-hidden bg-soma-sand">
+          <img
+            src={course.image.src}
+            srcSet={course.image.srcSet}
+            sizes="(min-width: 1024px) 26rem, 100vw"
+            alt=""
+            className="photo h-full w-full object-cover"
+          />
+        </div>
+      )}
 
       <div className="mt-6">
         {owned ? (
@@ -233,7 +245,7 @@ export default function ClassDetail() {
                   {course.studentsCount ? <span>{course.studentsCount} students</span> : null}
                   <span>With Kirti Verma</span>
                   {course.duration ? <span>{course.duration}</span> : null}
-                  {!owned && course.previewLength ? <span>Free preview: {course.previewLength}</span> : null}
+                  {!owned && course.hasPreview && course.previewLength ? <span>Free preview: {course.previewLength}</span> : null}
                 </div>
                 {classes.placeholder ? <DraftNote className="mt-4">{classes.note}</DraftNote> : null}
 

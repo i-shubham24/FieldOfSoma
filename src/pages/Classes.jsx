@@ -118,25 +118,29 @@ function CinemaSection({ item, isPurchased, inCart, onAddToCart, onPreview, onPl
                 src={item.image.src}
                 srcSet={item.image.srcSet}
                 alt={item.image.alt || item.title}
-                className="h-full w-full object-cover transition-transform duration-700 ease-soma group-hover:scale-105"
+                className={`h-full w-full object-cover ${isPurchased || item.hasPreview ? 'transition-transform duration-700 ease-soma group-hover:scale-105' : ''}`}
                 loading="lazy"
               />
-              <button
-                type="button"
-                onClick={() => {
-                  if (isPurchased) onPlayFullVideo(item)
-                  else onPreview(item)
-                }}
-                className="absolute inset-0 bg-black/20 group-hover:bg-black/35 flex items-center justify-center transition-colors cursor-pointer"
-                aria-label={`Play ${item.title}`}
-              >
-                <div className="flex h-16 w-16 items-center justify-center bg-soma-paper text-soma-ink shadow-lg transition-transform group-hover:scale-110">
-                  <PlayIcon size={28} weight="fill" />
-                </div>
-              </button>
-              <div className="absolute bottom-4 left-4 bg-soma-ink/85 px-3 py-1.5 text-xs text-white">
-                {isPurchased ? 'In My Videos' : 'Free preview'}
-              </div>
+              {isPurchased || item.hasPreview ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (isPurchased) onPlayFullVideo(item)
+                      else onPreview(item)
+                    }}
+                    className="absolute inset-0 bg-black/20 group-hover:bg-black/35 flex items-center justify-center transition-colors cursor-pointer"
+                    aria-label={isPurchased ? `Play ${item.title}` : `Watch preview of ${item.title}`}
+                  >
+                    <div className="flex h-16 w-16 items-center justify-center bg-soma-paper text-soma-ink shadow-lg transition-transform group-hover:scale-110">
+                      <PlayIcon size={28} weight="fill" />
+                    </div>
+                  </button>
+                  <div className="absolute bottom-4 left-4 bg-soma-ink/85 px-3 py-1.5 text-xs text-white">
+                    {isPurchased ? 'In My Videos' : item.previewLength ? `Preview (${item.previewLength})` : 'Free preview'}
+                  </div>
+                </>
+              ) : null}
             </div>
 
             <div className="mt-4 flex items-center justify-between text-xs text-soma-clay-deep px-1">
