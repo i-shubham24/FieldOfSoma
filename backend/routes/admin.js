@@ -70,7 +70,7 @@ export default async function adminRoutes(fastify) {
     const entries = await Promise.all(
       Object.entries(COLLECTIONS).map(async ([name, collection]) => [
         name,
-        (await getCollection(collection).find({}, { projection: { _id: 0 } }).sort({ createdAt: -1 }).toArray()) || [],
+        (await getCollection(collection).find({}, { projection: { _id: 0, passwordHash: 0 } }).sort({ createdAt: -1 }).toArray()) || [],
       ]),
     )
     const doc = (await getCollection('settings').findOne({ _id: 'singleton' })) || {}

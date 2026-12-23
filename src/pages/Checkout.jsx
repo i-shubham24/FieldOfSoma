@@ -169,9 +169,8 @@ export default function Checkout() {
   const account = useAccount()
   const { isPurchased } = usePurchasedClasses()
   const [step, setStep] = useState(1)
-  const [details, setDetails] = useState({ name: '', email: '' })
-  const [challengeId, setChallengeId] = useState('')
-  const [otp, setOtp] = useState('')
+  const [authMode, setAuthMode] = useState('signup')
+  const [details, setDetails] = useState({ name: '', email: '', password: '' })
   const [authBusy, setAuthBusy] = useState(false)
   const [errors, setErrors] = useState({})
   const [method, setMethod] = useState('upi')
@@ -189,6 +188,7 @@ export default function Checkout() {
   useEffect(() => {
     if (account.authenticated && account.user?.email) {
       setDetails((current) => ({
+        ...current,
         name: current.name || account.user.name || '',
         email: account.user.email,
       }))
@@ -201,14 +201,15 @@ export default function Checkout() {
 
   const set = (key) => (event) => {
     setDetails((current) => ({ ...current, [key]: event.target.value }))
-    if (errors[key] || errors.form || errors.otp) setErrors((current) => ({ ...current, [key]: undefined, form: undefined, otp: undefined }))
+    if (errors[key] || errors.form) setErrors((current) => ({ ...current, [key]: undefined, form: undefined }))
   }
 
-  const sendOtp = async (event) => {
+  const submitAuth = async (event) => {
     event.preventDefault()
     const found = {}
-    if (!details.name.trim()) found.name = 'Please add your name.'
+    if (authMode === 'signup' && !details.name.trim()) found.name = 'Please add your name.'
     if (!isEmail(details.email)) found.email = 'Please enter a valid email address.'
+    if (details.password.length < 6) found.password = 'Enter at least 6 characters.'
     setErrors(found)
     if (Object.keys(found).length > 0) {
       document.getElementById(`checkout-${Object.keys(found)[0]}`)?.focus()
@@ -216,54 +217,28 @@ export default function Checkout() {
     }
     setAuthBusy(true)
     try {
-      const res = await fetch('/api/account/request-code', {
+      const endpoint = authMode === 'signup' ? '/api/account/register' : '/api/account/login'
+      const payload =
+        authMode === 'signup'
+          ? { name: details.name.trim(), email: details.email.trim(), password: details.password }
+          : { email: details.email.trim(), password: details.password }
+      const res = await fetch(endpoint, {
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: details.email.trim() }),
+        body: JSON.stringify(payload),
       })
       const data = await res.json().catch(() => ({}))
       if (!res.ok || data.ok === false) {
-        setErrors({ form: data.error || 'Could not send a sign-in code. Please try again.' })
-        return
-      }
-      setChallengeId(data.challengeId)
-      setOtp('')
-    } catch {
-      setErrors({ form: 'Could not reach the server. Please try again.' })
-    } finally {
-      setAuthBusy(false)
-    }
-  }
-
-  const verifyOtp = async (event) => {
-    event.preventDefault()
-    if (!/^\d{6}$/.test(otp.trim())) {
-      setErrors({ otp: 'Enter the 6-digit code from your email.' })
-      return
-    }
-    setAuthBusy(true)
-    setErrors({})
-    try {
-      const res = await fetch('/api/account/verify', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ challengeId, code: otp.trim(), name: details.name.trim() }),
-      })
-      const data = await res.json().catch(() => ({}))
-      if (!res.ok || data.ok === false) {
-        setErrors({ otp: data.error || 'That code did not match. Please try again.' })
+        setErrors({ form: data.error || 'Could not sign in just now. Please try again.' })
         return
       }
       const user = data.user || { email: data.email || details.email.trim().toLowerCase(), name: data.name || details.name.trim() }
       setBuyerAccount(user, data.orders || [])
-      setChallengeId('')
-      setOtp('')
-      setDetails({ name: user.name || details.name.trim(), email: user.email })
+      setDetails({ name: user.name || details.name.trim(), email: user.email, password: '' })
       setStep(2)
     } catch {
-      setErrors({ otp: 'Could not verify code just now. Please try again.' })
+      setErrors({ form: 'Could not reach the server. Please try again.' })
     } finally {
       setAuthBusy(false)
     }
@@ -403,7 +378,7 @@ export default function Checkout() {
                             type="button"
                             onClick={() => {
                               logoutBuyer()
-                              setDetails({ name: '', email: '' })
+                              setDetails({ name: '', email: '', password: '' })
                             }}
                             className="link-rest mt-3 min-h-8 cursor-pointer text-xs text-soma-clay-deep hover:text-soma-ink"
                           >
@@ -422,68 +397,83 @@ export default function Checkout() {
                           Continue to payment ({formatPrice(total)})
                         </Button>
                       </form>
-                    ) : challengeId ? (
-                      <form noValidate onSubmit={verifyOtp} className="mt-8 space-y-6">
-                        <div className="border border-soma-sand bg-soma-paper p-4 text-sm text-soma-ink/85">
-                          We sent a 6-digit code to <span className="font-medium text-soma-ink">{details.email.trim()}</span>.
-                        </div>
-                        <Field
-                          id="checkout-otp"
-                          label="6-digit code"
-                          inputMode="numeric"
-                          autoComplete="one-time-code"
-                          maxLength={6}
-                          value={otp}
-                          onChange={(event) => {
-                            setOtp(event.target.value.replace(/\D/g, ''))
-                            if (errors.otp) setErrors((c) => ({ ...c, otp: undefined }))
-                          }}
-                          error={errors.otp}
-                        />
-                        <Button type="submit" disabled={authBusy} arrow className="w-full">
-                          {authBusy ? 'Verifying...' : 'Verify and continue to payment'}
-                        </Button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setChallengeId('')
-                            setOtp('')
-                            setErrors({})
-                          }}
-                          className="link-rest min-h-8 cursor-pointer text-xs text-soma-clay-deep hover:text-soma-ink"
-                        >
-                          Use a different email
-                        </button>
-                      </form>
                     ) : (
-                      <form noValidate onSubmit={sendOtp} className="mt-8 space-y-8">
-                        <Honeypot />
-                        <Field
-                          id="checkout-name"
-                          label="Full name"
-                          autoComplete="name"
-                          value={details.name}
-                          onChange={set('name')}
-                          error={errors.name}
-                        />
-                        <Field
-                          id="checkout-email"
-                          type="email"
-                          label="Email"
-                          autoComplete="email"
-                          value={details.email}
-                          onChange={set('email')}
-                          error={errors.email}
-                        />
-                        {errors.form ? (
-                          <p role="alert" className="border border-soma-ink/30 px-4 py-3 text-sm font-medium">
-                            {errors.form}
-                          </p>
-                        ) : null}
-                        <Button type="submit" disabled={authBusy} arrow className="w-full">
-                          {authBusy ? 'Sending code...' : 'Send 6-digit code to continue'}
-                        </Button>
-                      </form>
+                      <div className="mt-6">
+                        <div className="grid grid-cols-2 border border-soma-sand bg-soma-linen/40 p-1" role="tablist">
+                          <button
+                            type="button"
+                            role="tab"
+                            aria-selected={authMode === 'signup'}
+                            onClick={() => {
+                              setAuthMode('signup')
+                              setErrors({})
+                            }}
+                            className={`min-h-10 cursor-pointer text-xs font-medium transition-colors ${
+                              authMode === 'signup' ? 'bg-soma-paper text-soma-ink shadow-2xs' : 'text-soma-clay-deep hover:text-soma-ink'
+                            }`}
+                          >
+                            New here? Create account
+                          </button>
+                          <button
+                            type="button"
+                            role="tab"
+                            aria-selected={authMode === 'login'}
+                            onClick={() => {
+                              setAuthMode('login')
+                              setErrors({})
+                            }}
+                            className={`min-h-10 cursor-pointer text-xs font-medium transition-colors ${
+                              authMode === 'login' ? 'bg-soma-paper text-soma-ink shadow-2xs' : 'text-soma-clay-deep hover:text-soma-ink'
+                            }`}
+                          >
+                            Already have an account
+                          </button>
+                        </div>
+
+                        <form noValidate onSubmit={submitAuth} className="mt-6 space-y-6">
+                          <Honeypot />
+                          {authMode === 'signup' ? (
+                            <Field
+                              id="checkout-name"
+                              label="Full name"
+                              autoComplete="name"
+                              value={details.name}
+                              onChange={set('name')}
+                              error={errors.name}
+                            />
+                          ) : null}
+                          <Field
+                            id="checkout-email"
+                            type="email"
+                            label="Email"
+                            autoComplete="email"
+                            value={details.email}
+                            onChange={set('email')}
+                            error={errors.email}
+                          />
+                          <Field
+                            id="checkout-password"
+                            type="password"
+                            label={authMode === 'signup' ? 'Create password (6+ characters)' : 'Password'}
+                            autoComplete={authMode === 'signup' ? 'new-password' : 'current-password'}
+                            value={details.password}
+                            onChange={set('password')}
+                            error={errors.password}
+                          />
+                          {errors.form ? (
+                            <p role="alert" className="border border-[#8E3519]/40 bg-[#FBEFEA] px-4 py-3 text-sm font-medium text-[#8E3519]">
+                              {errors.form}
+                            </p>
+                          ) : null}
+                          <Button type="submit" disabled={authBusy} arrow className="w-full">
+                            {authBusy
+                              ? authMode === 'signup'
+                                ? 'Creating account...'
+                                : 'Signing in...'
+                              : `${authMode === 'signup' ? 'Create account & continue' : 'Sign in & continue'} (${formatPrice(total)})`}
+                          </Button>
+                        </form>
+                      </div>
                     )}
                   </>
                 ) : (

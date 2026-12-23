@@ -30,6 +30,18 @@ export function hashPassword(password, salt = crypto.randomBytes(16).toString('h
   return `${salt}:${hash}`
 }
 
+export function verifyPassword(password, storedHash) {
+  const raw = String(storedHash || '')
+  const parts = raw.split(':')
+  if (parts.length !== 2 || !parts[0] || !parts[1]) {
+    crypto.scryptSync(String(password || ''), 'dummy-salt', 64)
+    return false
+  }
+  const [salt, stored] = parts
+  const candidate = crypto.scryptSync(String(password || ''), salt, 64).toString('hex')
+  return sameLength(candidate, stored)
+}
+
 // 'hash', 'plain' (development only) or '' when sign-in is not set up
 export function passwordMode() {
   const hash = (process.env.ADMIN_PASSWORD_HASH || '').trim()

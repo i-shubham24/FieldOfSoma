@@ -206,7 +206,8 @@ export const pages = {
   // Kept out of search results
   cart: { path: '/cart', title: 'Your Cart', noindex: true },
   checkout: { path: '/checkout', title: 'Checkout', noindex: true },
-  login: { path: '/login', title: 'Open your classes', noindex: true },
+  login: { path: '/login', title: 'Sign in', noindex: true },
+  signup: { path: '/signup', title: 'Create your account', noindex: true },
 }
 
 // Clean short names for class titles to ensure <= 60 chars SERP limit with " | Field of Soma"

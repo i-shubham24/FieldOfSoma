@@ -1,13 +1,15 @@
-// Buyers sign in with a 6-digit email code (no password needed).
+// Buyers sign in or create an account with email + password (hashed with salted scrypt),
+// and can also recover classes with a 6-digit email code when email delivery is configured.
 // Signing in sets an HttpOnly session cookie (soma_buyer), unlocks every class they
 // purchased across devices, and is required before making a new checkout payment.
 import { ensureDb, getCollection } from '../config/db.js'
 import { sendSimpleEmail, smtpConfigured } from '../mailer.js'
-import { createBuyerSession, destroyBuyerSession, getBuyerSession } from '../middleware/auth.js'
+import { createBuyerSession, destroyBuyerSession, getBuyerSession, hashPassword, verifyPassword } from '../middleware/auth.js'
 import { createRateLimiter, hitLimit } from '../middleware/rateLimit.js'
 import { checkCode, createCode } from '../services/codes.js'
 import { issueEntitlementToken } from '../services/razorpay.js'
 
+const authLimiter = createRateLimiter({ bucket: 'account_auth', maxRequests: 12, windowMs: 600_000 })
 const requestLimiter = createRateLimiter({ bucket: 'account_code', maxRequests: 5, windowMs: 600_000 })
 const verifyLimiter = createRateLimiter({ bucket: 'account_verify', maxRequests: 10, windowMs: 600_000 })
 
@@ -48,7 +50,7 @@ function formatOrders(rawOrders) {
   })
 }
 
-async function upsertMember({ email, name, orders }) {
+async function upsertMember({ email, name, orders, passwordHash = '' }) {
   const col = getCollection('members')
   if (!col) return { email, name }
   const existing = await col.findOne({ email }, { projection: { _id: 0 } })
@@ -74,6 +76,7 @@ async function upsertMember({ email, name, orders }) {
         owns,
         spent,
         lastVisit: 'Today',
+        ...(passwordHash ? { passwordHash } : {}),
         updatedAt: new Date().toISOString(),
       },
     },
@@ -99,6 +102,86 @@ export default async function accountRoutes(fastify) {
       user: { email, name },
       orders,
     }
+  })
+
+  fastify.post('/account/register', { preHandler: authLimiter }, async (request, reply) => {
+    const email = String(request.body?.email || '').trim().toLowerCase()
+    const name = cleanName(request.body?.name)
+    const password = String(request.body?.password || '')
+
+    if (!name) {
+      reply.status(400)
+      return { ok: false, error: 'Please add your full name.' }
+    }
+    if (!isEmail(email)) {
+      reply.status(400)
+      return { ok: false, error: 'Please enter a valid email address.' }
+    }
+    if (password.length < 6) {
+      reply.status(400)
+      return { ok: false, error: 'Choose a password of at least 6 characters.' }
+    }
+
+    await ensureDb()
+    const members = getCollection('members')
+    if (!members) {
+      reply.status(503)
+      return { ok: false, error: 'Account sign-up is offline just now. Please try again shortly.' }
+    }
+
+    const existing = await members.findOne({ email }, { projection: { passwordHash: 1 } })
+    if (existing?.passwordHash) {
+      reply.status(409)
+      return { ok: false, error: 'An account with this email already exists. Please sign in instead.' }
+    }
+
+    const orders = formatOrders((await paidOrders(email)) || [])
+    const user = await upsertMember({ email, name, orders, passwordHash: hashPassword(password) })
+    await createBuyerSession(reply, user)
+    return { ok: true, email, name: user.name, user, orders }
+  })
+
+  fastify.post('/account/login', { preHandler: authLimiter }, async (request, reply) => {
+    const email = String(request.body?.email || '').trim().toLowerCase()
+    const password = String(request.body?.password || '')
+
+    if (!isEmail(email) || !password) {
+      reply.status(400)
+      return { ok: false, error: 'Enter your email and password.' }
+    }
+
+    const perEmail = await hitLimit('buyer_login_email', email, { maxRequests: 15, windowMs: 3_600_000 })
+    if (!perEmail.allowed) {
+      reply.status(429)
+      return { ok: false, error: 'Too many sign-in attempts. Please wait a while before trying again.' }
+    }
+
+    await ensureDb()
+    const members = getCollection('members')
+    if (!members) {
+      reply.status(503)
+      return { ok: false, error: 'Sign-in is offline just now. Please try again shortly.' }
+    }
+
+    const existing = await members.findOne({ email }, { projection: { _id: 0 } })
+    const valid = verifyPassword(password, existing?.passwordHash)
+    if (!existing) {
+      reply.status(401)
+      return { ok: false, error: 'No account matches that email. Switch to Create account to get started.' }
+    }
+    if (!existing.passwordHash) {
+      reply.status(401)
+      return { ok: false, error: 'No password is set for this email yet. Switch to Create account to set a password.' }
+    }
+    if (!valid) {
+      reply.status(401)
+      return { ok: false, error: 'Incorrect email or password.' }
+    }
+
+    const orders = formatOrders((await paidOrders(email)) || [])
+    const user = await upsertMember({ email, name: existing.name, orders })
+    await createBuyerSession(reply, user)
+    return { ok: true, email, name: user.name, user, orders }
   })
 
   fastify.post('/account/request-code', { preHandler: requestLimiter }, async (request, reply) => {

@@ -389,13 +389,22 @@ export default function Header() {
                           </button>
                         </>
                       ) : (
-                        <Link
-                          to="/login"
-                          onClick={close}
-                          className="tap-area link-rest pb-0.5 text-[0.875rem] text-soma-ink/80 hover:text-soma-ink"
-                        >
-                          Log in
-                        </Link>
+                        <>
+                          <Link
+                            to="/login"
+                            onClick={close}
+                            className="tap-area link-rest pb-0.5 text-[0.875rem] text-soma-ink/80 hover:text-soma-ink"
+                          >
+                            Log in
+                          </Link>
+                          <Link
+                            to="/signup"
+                            onClick={close}
+                            className="tap-area link-rest pb-0.5 text-[0.875rem] text-soma-ink/80 hover:text-soma-ink"
+                          >
+                            Sign up
+                          </Link>
+                        </>
                       )}
                     </div>
                   </motion.div>

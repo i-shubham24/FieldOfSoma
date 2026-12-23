@@ -12,21 +12,21 @@ const submitClass =
   'mt-5 flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-[2px] bg-[#233827] py-2.5 sm:py-3 font-sans text-[0.875rem] font-medium text-white shadow-sm transition-colors hover:bg-[#1a2b1a] disabled:cursor-wait disabled:opacity-70'
 const labelClass = 'block font-sans text-[0.75rem] font-semibold tracking-[0.14em] text-soma-clay-deep uppercase'
 
-// Passwordless email OTP sign-in: sets an HttpOnly session cookie (soma_buyer), unlocks any
-// purchased classes on this device, and unlocks checkout.
-export default function Login() {
-  useTitle(pages.login)
+// Email + password buyer sign-in (/login) and account creation (/signup): sets an HttpOnly
+// session cookie (soma_buyer), unlocks purchased classes across devices, and enables checkout.
+export default function Login({ initialMode = 'login' }) {
   const navigate = useNavigate()
   const [params] = useSearchParams()
   const account = useAccount()
   const { purchases } = usePurchasedClasses()
   const rawNext = params.get('next') || ''
   const nextPath = rawNext.startsWith('/') && !rawNext.startsWith('//') ? rawNext : ''
+  const mode = initialMode === 'signup' ? 'signup' : 'login'
+  useTitle(mode === 'signup' ? pages.signup : pages.login)
 
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
-  const [code, setCode] = useState('')
-  const [challengeId, setChallengeId] = useState('')
+  const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [opened, setOpened] = useState(null)
@@ -45,27 +45,17 @@ export default function Login() {
     return data
   }
 
-  const askForCode = async (e) => {
+  const submitAuth = async (e) => {
     e.preventDefault()
     setBusy(true)
     setError('')
     try {
-      const data = await post('/api/account/request-code', { email: email.trim() })
-      setChallengeId(data.challengeId)
-      setCode('')
-    } catch (err) {
-      setError(err.message)
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const checkCode = async (e) => {
-    e.preventDefault()
-    setBusy(true)
-    setError('')
-    try {
-      const data = await post('/api/account/verify', { challengeId, code: code.trim(), name: name.trim() })
+      const endpoint = mode === 'signup' ? '/api/account/register' : '/api/account/login'
+      const payload =
+        mode === 'signup'
+          ? { name: name.trim(), email: email.trim(), password }
+          : { email: email.trim(), password }
+      const data = await post(endpoint, payload)
       const user = data.user || { email: data.email || email.trim().toLowerCase(), name: data.name || name.trim() }
       setBuyerAccount(user, data.orders || [])
       if (nextPath) {
@@ -80,13 +70,8 @@ export default function Login() {
     }
   }
 
-  const startAgain = () => {
-    setChallengeId('')
-    setCode('')
-    setError('')
-  }
-
   const signedInView = account.authenticated && opened === null
+  const switchHref = `${mode === 'signup' ? '/login' : '/signup'}${nextPath ? `?next=${encodeURIComponent(nextPath)}` : ''}`
 
   // Centred when it fits; on short or zoomed screens the page simply scrolls
   return (
@@ -120,14 +105,12 @@ export default function Login() {
 
         <div className="mt-5 w-full rounded-[4px] border border-soma-sand bg-white p-6 sm:p-8 shadow-[0_8px_30px_rgba(0,0,0,0.035)]">
           <h1 className="text-center font-display text-[1.65rem] sm:text-[1.75rem] font-normal text-soma-ink leading-tight">
-            {signedInView ? 'Signed in' : 'Sign in to Field of Soma'}
+            {signedInView ? 'Signed in' : mode === 'signup' ? 'Create your account' : 'Sign in'}
           </h1>
           <p className="mt-1 text-center font-sans text-[0.8125rem] leading-normal text-soma-clay-deep">
             {signedInView
               ? account.user?.email
-              : challengeId
-                ? `We sent a 6-digit code to ${email.trim()}.`
-                : 'Enter your email to get a 6-digit sign-in code. Your purchases stay saved to your account.'}
+              : 'Your purchased classes stay saved to your account across every device.'}
           </p>
 
           {signedInView ? (
@@ -171,57 +154,25 @@ export default function Login() {
                 {opened ? 'Go to My Videos' : 'Browse classes'} &rarr;
               </Link>
             </div>
-          ) : challengeId ? (
-            <form onSubmit={checkCode} className="mt-5 space-y-3.5">
-              <div>
-                <label htmlFor="code" className={`${labelClass} mb-1.5`}>
-                  Code
-                </label>
-                <input
-                  id="code"
-                  inputMode="numeric"
-                  autoComplete="one-time-code"
-                  pattern="[0-9]{6}"
-                  maxLength={6}
-                  required
-                  value={code}
-                  onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
-                  placeholder="6 digits"
-                  className={`${fieldClass} tracking-[0.3em]`}
-                />
-              </div>
-              {error ? (
-                <p role="alert" className="text-xs font-medium leading-relaxed text-soma-clay-deep">
-                  {error}
-                </p>
-              ) : null}
-              <button type="submit" disabled={busy} className={submitClass}>
-                <span>{busy ? 'Checking...' : 'Open my classes'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={startAgain}
-                className="flex min-h-11 w-full cursor-pointer items-center justify-center font-sans text-[0.8125rem] text-soma-clay-deep transition-colors hover:text-soma-ink"
-              >
-                Use a different email, or send a new code
-              </button>
-            </form>
           ) : (
-            <form onSubmit={askForCode} className="mt-5 space-y-3.5">
-              <div>
-                <label htmlFor="login-name" className={`${labelClass} mb-1.5`}>
-                  Full name <span className="font-normal lowercase text-soma-clay-deep/70">(for new accounts)</span>
-                </label>
-                <input
-                  id="login-name"
-                  type="text"
-                  autoComplete="name"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="Your name"
-                  className={fieldClass}
-                />
-              </div>
+            <form onSubmit={submitAuth} className="mt-5 space-y-3.5">
+              {mode === 'signup' ? (
+                <div>
+                  <label htmlFor="login-name" className={`${labelClass} mb-1.5`}>
+                    Full name
+                  </label>
+                  <input
+                    id="login-name"
+                    type="text"
+                    required
+                    autoComplete="name"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="Your full name"
+                    className={fieldClass}
+                  />
+                </div>
+              ) : null}
               <div>
                 <label htmlFor="email" className={`${labelClass} mb-1.5`}>
                   Email
@@ -237,13 +188,37 @@ export default function Login() {
                   className={fieldClass}
                 />
               </div>
+              <div>
+                <label htmlFor="password" className={`${labelClass} mb-1.5`}>
+                  Password
+                </label>
+                <input
+                  id="password"
+                  type="password"
+                  required
+                  minLength={6}
+                  autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder={mode === 'signup' ? 'At least 6 characters' : 'Your password'}
+                  className={fieldClass}
+                />
+              </div>
               {error ? (
-                <p role="alert" className="text-xs font-medium leading-relaxed text-soma-clay-deep">
+                <p role="alert" className="text-xs font-medium leading-relaxed text-[#8E3519]">
                   {error}
                 </p>
               ) : null}
               <button type="submit" disabled={busy} className={submitClass}>
-                <span>{busy ? 'Sending...' : 'Send me a code'}</span>
+                <span>
+                  {busy
+                    ? mode === 'signup'
+                      ? 'Creating account...'
+                      : 'Signing in...'
+                    : mode === 'signup'
+                      ? 'Create account'
+                      : 'Sign in'}
+                </span>
                 <span aria-hidden="true">&rarr;</span>
               </button>
             </form>
@@ -251,9 +226,9 @@ export default function Login() {
 
           <div className="mt-5 text-center">
             <p className="font-sans text-[0.8125rem] text-soma-clay-deep">
-              New here?{' '}
-              <Link to="/classes" className="inline-flex min-h-11 items-center font-medium text-soma-ink underline-offset-4 hover:underline">
-                See the classes
+              {mode === 'signup' ? 'Already have an account? ' : 'New here? '}
+              <Link to={switchHref} className="inline-flex min-h-11 items-center font-medium text-soma-ink underline-offset-4 hover:underline">
+                {mode === 'signup' ? 'Log in' : 'Sign up'}
               </Link>
             </p>
           </div>

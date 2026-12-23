@@ -18,6 +18,7 @@ const Collaborations = lazy(() => import('./pages/Collaborations'))
 const Contact = lazy(() => import('./pages/Contact'))
 const Policy = lazy(() => import('./pages/Policy'))
 const Login = lazy(() => import('./pages/Login'))
+const Signup = lazy(() => import('./pages/Signup'))
 const NotFound = lazy(() => import('./pages/NotFound'))
 const AdminApp = lazy(() => import('./admin/AdminApp'))
 
@@ -48,7 +49,7 @@ export default function App() {
         <Suspense fallback={<PageFallback />}>
           <Routes>
             <Route path="login" element={<Login />} />
-            <Route path="signup" element={<Navigate to="/login" replace />} />
+            <Route path="signup" element={<Signup />} />
             <Route path="admin/*" element={<AdminApp />} />
             <Route element={<PageShell />}>
               <Route index element={<Home />} />

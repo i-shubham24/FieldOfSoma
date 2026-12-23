@@ -246,6 +246,42 @@ describe('with the database', () => {
     assert.equal(again.statusCode, 401)
   })
 
+  test('buyers can register and log in with email and password without SMTP, and passwordHash never leaks to admin', { skip: !online && 'no database' }, async () => {
+    const reg = await call('POST', '/api/account/register', {
+      body: { name: 'Shubham', email: 'buyer-pass@example.com', password: 'secret-password-1' },
+      ip: '10.0.2.12',
+    })
+    assert.equal(reg.statusCode, 200)
+    const regBody = JSON.parse(reg.body)
+    assert.equal(regBody.user.email, 'buyer-pass@example.com')
+    assert.equal(regBody.user.name, 'Shubham')
+
+    const dup = await call('POST', '/api/account/register', {
+      body: { name: 'Shubham', email: 'buyer-pass@example.com', password: 'secret-password-1' },
+      ip: '10.0.2.13',
+    })
+    assert.equal(dup.statusCode, 409)
+
+    const badPass = await call('POST', '/api/account/login', {
+      body: { email: 'buyer-pass@example.com', password: 'wrong-password' },
+      ip: '10.0.2.14',
+    })
+    assert.equal(badPass.statusCode, 401)
+
+    const goodLogin = await call('POST', '/api/account/login', {
+      body: { email: 'buyer-pass@example.com', password: 'secret-password-1' },
+      ip: '10.0.2.15',
+    })
+    assert.equal(goodLogin.statusCode, 200)
+    const loginCookie = String(goodLogin.headers['set-cookie'] || '').split(';')[0]
+    assert.ok(loginCookie.startsWith('soma_buyer='))
+
+    const adminData = JSON.parse((await asAdmin('GET', '/api/admin/data')).body).data
+    const storedMember = adminData.members.find((m) => m.email === 'buyer-pass@example.com')
+    assert.ok(storedMember, 'member saved in admin members collection')
+    assert.equal(storedMember.passwordHash, undefined, 'passwordHash is stripped from admin payload')
+  })
+
   test('with no email set up, buyer sign-in says so', { skip: !online && 'no database' }, async () => {
     const res = await call('POST', '/api/account/request-code', { body: { email: 'nobody@example.com' }, ip: '10.0.3.1' })
     // With no email set up, sign-in says so plainly instead of pretending
