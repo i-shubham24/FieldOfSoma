@@ -1,7 +1,12 @@
 import { useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { EyeIcon } from '@phosphor-icons/react/dist/csr/Eye'
+import { EyeSlashIcon } from '@phosphor-icons/react/dist/csr/EyeSlash'
+import PasswordStrength from '../components/ui/PasswordStrength'
 import Wordmark from '../components/layout/Wordmark'
 import { site } from '../content/site'
+import { isEmail } from '../lib/forms'
+import { validateNewPassword } from '../lib/password'
 import { logoutBuyer, setBuyerAccount, useAccount, usePurchasedClasses } from '../lib/purchases'
 import useTitle from '../lib/useTitle'
 import { pages } from '../content/seo'
@@ -27,9 +32,18 @@ export default function Login({ initialMode = 'login' }) {
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
+  const [fieldErrors, setFieldErrors] = useState({})
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [opened, setOpened] = useState(null)
+
+  const clearFieldError = (key) => {
+    if (fieldErrors[key] || error) {
+      setFieldErrors((current) => ({ ...current, [key]: undefined }))
+      setError('')
+    }
+  }
 
   const post = async (path, body) => {
     const res = await fetch(path, {
@@ -47,6 +61,18 @@ export default function Login({ initialMode = 'login' }) {
 
   const submitAuth = async (e) => {
     e.preventDefault()
+    const nextErrors = {}
+    if (mode === 'signup' && !name.trim()) nextErrors.name = 'Please add your full name.'
+    if (!isEmail(email)) nextErrors.email = 'Please enter a valid email address.'
+    if (mode === 'signup') {
+      const check = validateNewPassword(password)
+      if (!check.ok) nextErrors.password = check.error
+    } else if (!password) {
+      nextErrors.password = 'Enter your password.'
+    }
+    setFieldErrors(nextErrors)
+    if (Object.keys(nextErrors).length > 0) return
+
     setBusy(true)
     setError('')
     try {
@@ -155,7 +181,7 @@ export default function Login({ initialMode = 'login' }) {
               </Link>
             </div>
           ) : (
-            <form onSubmit={submitAuth} className="mt-5 space-y-3.5">
+            <form key={mode} noValidate onSubmit={submitAuth} className="mt-5 space-y-3.5">
               {mode === 'signup' ? (
                 <div>
                   <label htmlFor="login-name" className={`${labelClass} mb-1.5`}>
@@ -167,10 +193,15 @@ export default function Login({ initialMode = 'login' }) {
                     required
                     autoComplete="name"
                     value={name}
-                    onChange={(e) => setName(e.target.value)}
+                    onChange={(e) => {
+                      setName(e.target.value)
+                      clearFieldError('name')
+                    }}
                     placeholder="Your full name"
+                    aria-invalid={fieldErrors.name ? true : undefined}
                     className={fieldClass}
                   />
+                  {fieldErrors.name ? <p role="alert" className="mt-1 text-xs font-medium text-[#8E3519]">{fieldErrors.name}</p> : null}
                 </div>
               ) : null}
               <div>
@@ -183,26 +214,47 @@ export default function Login({ initialMode = 'login' }) {
                   required
                   autoComplete="email"
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  onChange={(e) => {
+                    setEmail(e.target.value)
+                    clearFieldError('email')
+                  }}
                   placeholder="name@example.com"
+                  aria-invalid={fieldErrors.email ? true : undefined}
                   className={fieldClass}
                 />
+                {fieldErrors.email ? <p role="alert" className="mt-1 text-xs font-medium text-[#8E3519]">{fieldErrors.email}</p> : null}
               </div>
               <div>
                 <label htmlFor="password" className={`${labelClass} mb-1.5`}>
                   Password
                 </label>
-                <input
-                  id="password"
-                  type="password"
-                  required
-                  minLength={6}
-                  autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder={mode === 'signup' ? 'At least 6 characters' : 'Your password'}
-                  className={fieldClass}
-                />
+                <div className="relative">
+                  <input
+                    id="password"
+                    type={showPassword ? 'text' : 'password'}
+                    required
+                    autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+                    value={password}
+                    onChange={(e) => {
+                      setPassword(e.target.value)
+                      clearFieldError('password')
+                    }}
+                    placeholder={mode === 'signup' ? 'At least 8 characters' : 'Your password'}
+                    aria-invalid={fieldErrors.password ? true : undefined}
+                    className={`${fieldClass} pr-11`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((v) => !v)}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    aria-pressed={showPassword}
+                    className="absolute inset-y-0 right-0 flex w-11 cursor-pointer items-center justify-center text-soma-clay-deep transition-colors hover:text-soma-ink"
+                  >
+                    {showPassword ? <EyeSlashIcon size={18} aria-hidden="true" /> : <EyeIcon size={18} aria-hidden="true" />}
+                  </button>
+                </div>
+                {fieldErrors.password ? <p role="alert" className="mt-1 text-xs font-medium text-[#8E3519]">{fieldErrors.password}</p> : null}
+                {mode === 'signup' ? <PasswordStrength password={password} /> : null}
               </div>
               {error ? (
                 <p role="alert" className="text-xs font-medium leading-relaxed text-[#8E3519]">

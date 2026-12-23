@@ -247,8 +247,20 @@ describe('with the database', () => {
   })
 
   test('buyers can register and log in with email and password without SMTP, and passwordHash never leaks to admin', { skip: !online && 'no database' }, async () => {
+    const weakShort = await call('POST', '/api/account/register', {
+      body: { name: 'Shubham', email: 'buyer-pass@example.com', password: 'short' },
+      ip: '10.0.2.10',
+    })
+    assert.equal(weakShort.statusCode, 400, 'rejects short password')
+
+    const weakNoNum = await call('POST', '/api/account/register', {
+      body: { name: 'Shubham', email: 'buyer-pass@example.com', password: 'NoNumbersHere' },
+      ip: '10.0.2.11',
+    })
+    assert.equal(weakNoNum.statusCode, 400, 'rejects password without a number')
+
     const reg = await call('POST', '/api/account/register', {
-      body: { name: 'Shubham', email: 'buyer-pass@example.com', password: 'secret-password-1' },
+      body: { name: 'Shubham', email: 'buyer-pass@example.com', password: 'SecretPass1' },
       ip: '10.0.2.12',
     })
     assert.equal(reg.statusCode, 200)
@@ -257,7 +269,7 @@ describe('with the database', () => {
     assert.equal(regBody.user.name, 'Shubham')
 
     const dup = await call('POST', '/api/account/register', {
-      body: { name: 'Shubham', email: 'buyer-pass@example.com', password: 'secret-password-1' },
+      body: { name: 'Shubham', email: 'buyer-pass@example.com', password: 'SecretPass1' },
       ip: '10.0.2.13',
     })
     assert.equal(dup.statusCode, 409)
@@ -269,7 +281,7 @@ describe('with the database', () => {
     assert.equal(badPass.statusCode, 401)
 
     const goodLogin = await call('POST', '/api/account/login', {
-      body: { email: 'buyer-pass@example.com', password: 'secret-password-1' },
+      body: { email: 'buyer-pass@example.com', password: 'SecretPass1' },
       ip: '10.0.2.15',
     })
     assert.equal(goodLogin.statusCode, 200)

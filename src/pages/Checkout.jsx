@@ -5,8 +5,10 @@ import { ArrowLeftIcon } from '@phosphor-icons/react/dist/csr/ArrowLeft'
 import { CheckIcon } from '@phosphor-icons/react/dist/csr/Check'
 import Button from '../components/ui/Button'
 import Field from '../components/ui/Field'
+import PasswordStrength from '../components/ui/PasswordStrength'
 import { formatPrice, totalsFor, useCart } from '../lib/cart'
 import { isEmail, sendForm } from '../lib/forms'
+import { validateNewPassword } from '../lib/password'
 import { PAGE_TOP } from '../lib/layout'
 import { newOrderId, pay, paymentsLive } from '../lib/payments'
 import { logoutBuyer, recordOrder, setBuyerAccount, useAccount, usePurchasedClasses } from '../lib/purchases'
@@ -209,7 +211,12 @@ export default function Checkout() {
     const found = {}
     if (authMode === 'signup' && !details.name.trim()) found.name = 'Please add your name.'
     if (!isEmail(details.email)) found.email = 'Please enter a valid email address.'
-    if (details.password.length < 6) found.password = 'Enter at least 6 characters.'
+    if (authMode === 'signup') {
+      const check = validateNewPassword(details.password)
+      if (!check.ok) found.password = check.error
+    } else if (!details.password) {
+      found.password = 'Enter your password.'
+    }
     setErrors(found)
     if (Object.keys(found).length > 0) {
       document.getElementById(`checkout-${Object.keys(found)[0]}`)?.focus()
@@ -451,15 +458,18 @@ export default function Checkout() {
                             onChange={set('email')}
                             error={errors.email}
                           />
-                          <Field
-                            id="checkout-password"
-                            type="password"
-                            label={authMode === 'signup' ? 'Create password (6+ characters)' : 'Password'}
-                            autoComplete={authMode === 'signup' ? 'new-password' : 'current-password'}
-                            value={details.password}
-                            onChange={set('password')}
-                            error={errors.password}
-                          />
+                          <div>
+                            <Field
+                              id="checkout-password"
+                              type="password"
+                              label={authMode === 'signup' ? 'Create password (8+ characters)' : 'Password'}
+                              autoComplete={authMode === 'signup' ? 'new-password' : 'current-password'}
+                              value={details.password}
+                              onChange={set('password')}
+                              error={errors.password}
+                            />
+                            {authMode === 'signup' ? <PasswordStrength password={details.password} /> : null}
+                          </div>
                           {errors.form ? (
                             <p role="alert" className="border border-[#8E3519]/40 bg-[#FBEFEA] px-4 py-3 text-sm font-medium text-[#8E3519]">
                               {errors.form}

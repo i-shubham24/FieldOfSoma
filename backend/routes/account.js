@@ -8,6 +8,7 @@ import { createBuyerSession, destroyBuyerSession, getBuyerSession, hashPassword,
 import { createRateLimiter, hitLimit } from '../middleware/rateLimit.js'
 import { checkCode, createCode } from '../services/codes.js'
 import { issueEntitlementToken } from '../services/razorpay.js'
+import { validateNewPassword } from '../../src/lib/password.js'
 
 const authLimiter = createRateLimiter({ bucket: 'account_auth', maxRequests: 12, windowMs: 600_000 })
 const requestLimiter = createRateLimiter({ bucket: 'account_code', maxRequests: 5, windowMs: 600_000 })
@@ -117,9 +118,10 @@ export default async function accountRoutes(fastify) {
       reply.status(400)
       return { ok: false, error: 'Please enter a valid email address.' }
     }
-    if (password.length < 6) {
+    const passwordCheck = validateNewPassword(password)
+    if (!passwordCheck.ok) {
       reply.status(400)
-      return { ok: false, error: 'Choose a password of at least 6 characters.' }
+      return { ok: false, error: passwordCheck.error }
     }
 
     await ensureDb()

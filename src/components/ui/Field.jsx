@@ -1,3 +1,6 @@
+import { useState } from 'react'
+import { EyeIcon } from '@phosphor-icons/react/dist/csr/Eye'
+import { EyeSlashIcon } from '@phosphor-icons/react/dist/csr/EyeSlash'
 import CustomSelect from './CustomSelect'
 
 const labelClass = 'block text-label font-medium text-soma-clay-deep uppercase'
@@ -12,10 +15,12 @@ const shapes = {
 
 // A labelled form control with an underline: label above, message below.
 // `as` picks the control: "input" (default), "textarea" or "select".
-export default function Field({ id, label, as = 'input', error, hint, children, value, onChange, ...rest }) {
+export default function Field({ id, label, as = 'input', type, error, hint, children, value, onChange, ...rest }) {
+  const [showPassword, setShowPassword] = useState(false)
   const messageId = `${id}-message`
   const labelId = `${id}-label`
   const message = error ?? hint
+  const isPassword = as === 'input' && type === 'password'
 
   const Control = as
 
@@ -41,15 +46,27 @@ export default function Field({ id, label, as = 'input', error, hint, children, 
           <Control
             id={id}
             name={id}
+            type={isPassword ? (showPassword ? 'text' : 'password') : type}
             value={value}
             onChange={onChange}
             aria-invalid={error ? true : undefined}
             aria-describedby={message ? messageId : undefined}
-            className={`${controlClass} ${shapes[as]}`}
+            className={`${controlClass} ${shapes[as]}${isPassword ? ' pr-11' : ''}`}
             {...rest}
           >
             {children}
           </Control>
+          {isPassword ? (
+            <button
+              type="button"
+              onClick={() => setShowPassword((current) => !current)}
+              aria-label={showPassword ? 'Hide password' : 'Show password'}
+              aria-pressed={showPassword}
+              className="absolute inset-y-0 right-0 flex w-11 cursor-pointer items-center justify-center text-soma-clay-deep transition-colors hover:text-soma-ink"
+            >
+              {showPassword ? <EyeSlashIcon size={18} aria-hidden="true" /> : <EyeIcon size={18} aria-hidden="true" />}
+            </button>
+          ) : null}
         </div>
       )}
       {message ? (
