@@ -116,6 +116,61 @@ function Player({ url, course, waiting, maxSeconds = 0, onTimeUpdate, onLimitRea
     let disposed = false
     let playerInstance = null
 
+    const postCmd = (method, value) => {
+      try {
+        iframeRef.current?.contentWindow?.postMessage(
+          JSON.stringify({ context: 'player.js', version: '0.0.11', method, ...(value !== undefined ? { value } : {}) }),
+          '*',
+        )
+      } catch {
+        // ignore cross-window errors
+      }
+    }
+
+    const handleProgress = (sec, controller) => {
+      if (disposed || !Number.isFinite(sec)) return
+      callbacksRef.current.onTimeUpdate?.(sec)
+      if (maxSeconds > 0 && sec >= maxSeconds && !limitTriggeredRef.current) {
+        limitTriggeredRef.current = true
+        try {
+          controller?.pause?.()
+        } catch {
+          // ignore
+        }
+        try {
+          controller?.setCurrentTime?.(maxSeconds)
+        } catch {
+          // ignore
+        }
+        postCmd('pause')
+        postCmd('setCurrentTime', maxSeconds)
+        callbacksRef.current.onLimitReached?.()
+      }
+    }
+
+    // Native Player.js postMessage fallback works even if external scripts are blocked
+    const onMessage = (event) => {
+      if (disposed || !String(event.origin || '').includes('mediadelivery.net')) return
+      if (iframeRef.current?.contentWindow && event.source !== iframeRef.current.contentWindow) return
+      let msg
+      try {
+        msg = typeof event.data === 'string' ? JSON.parse(event.data) : event.data
+      } catch {
+        return
+      }
+      if (!msg || msg.context !== 'player.js') return
+      if (msg.event === 'ready') {
+        postCmd('addEventListener', 'timeupdate')
+        callbacksRef.current.onReadyPlayer?.({
+          setCurrentTime: (s) => postCmd('setCurrentTime', s),
+          pause: () => postCmd('pause'),
+        })
+      } else if (msg.event === 'timeupdate') {
+        handleProgress(Number(msg.value?.seconds ?? msg.value ?? 0))
+      }
+    }
+    window.addEventListener('message', onMessage)
+
     loadPlayerJs().then((playerjs) => {
       if (disposed || !playerjs?.Player || !iframeRef.current) return
       try {
@@ -125,32 +180,16 @@ function Player({ url, course, waiting, maxSeconds = 0, onTimeUpdate, onLimitRea
           callbacksRef.current.onReadyPlayer?.(playerInstance)
         })
         playerInstance.on('timeupdate', (data) => {
-          if (disposed) return
-          const sec = Number(data?.seconds ?? 0)
-          if (!Number.isFinite(sec)) return
-          callbacksRef.current.onTimeUpdate?.(sec)
-          if (maxSeconds > 0 && sec >= maxSeconds && !limitTriggeredRef.current) {
-            limitTriggeredRef.current = true
-            try {
-              playerInstance.pause()
-            } catch {
-              // ignore
-            }
-            try {
-              playerInstance.setCurrentTime(maxSeconds)
-            } catch {
-              // ignore
-            }
-            callbacksRef.current.onLimitReached?.()
-          }
+          handleProgress(Number(data?.seconds ?? 0), playerInstance)
         })
       } catch {
-        // player.js attach failed; iframe still renders
+        // postMessage listener above remains active as fallback
       }
     })
 
     return () => {
       disposed = true
+      window.removeEventListener('message', onMessage)
       callbacksRef.current.onReadyPlayer?.(null)
       try {
         playerInstance?.off?.('timeupdate')

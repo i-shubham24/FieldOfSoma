@@ -105,7 +105,7 @@ async function sendReceipt(order) {
       `Hi ${first},`,
       'Your classes are ready. Open them any time from My Videos:',
       `${SITE_URL}/classes?tab=my-videos`,
-      `On a new phone or computer, go to ${SITE_URL}/login and enter this email address. We will send you a code, and your classes will be there.`,
+      `On a new phone or computer, sign in at ${SITE_URL}/login with this email and your password, and your classes will be there.`,
       'If anything does not work, just reply to this email.',
     ],
     rows: [
