@@ -187,7 +187,9 @@ describe('with the database', () => {
     await classes.insertMany([
       { id: 'preview-test', status: 'Published', lessons: [{ id: 'lp1', preview: true }, { id: 'lp2', preview: false }] },
       { id: 'single-test', status: 'Published', video: { bunnyVideoId: 'paid-guid' }, previewVideo: { bunnyVideoId: 'preview-guid' } },
-      { id: 'single-no-preview', status: 'Published', video: { bunnyVideoId: 'paid-guid-2' }, previewVideo: null },
+      { id: 'timed-preview-test', status: 'Published', video: { bunnyVideoId: 'timed-guid' }, previewSeconds: 60 },
+      { id: 'single-no-preview', status: 'Published', video: { bunnyVideoId: 'paid-guid-2' }, previewVideo: null, previewSeconds: 0 },
+      { id: 'demo-only-test', status: 'Published', video: { id: 'sample-demo', sample: true } },
       { id: 'draft-test', status: 'Draft', lessons: [{ id: 'ld1', preview: true }], previewVideo: { bunnyVideoId: 'draft-preview' } },
     ])
     const stream = (classId, lessonId) =>
@@ -200,20 +202,46 @@ describe('with the database', () => {
     assert.equal((await stream('draft-test', '__preview__')).statusCode, 401, 'draft single-video preview stays locked')
     assert.equal((await stream('preview-test', 'nope')).statusCode, 401, 'unknown lesson stays locked')
     assert.equal((await stream('single-test', '__preview__')).statusCode, 200, 'single-video dedicated preview plays')
+    const timed = await stream('timed-preview-test', '__preview__')
+    assert.equal(timed.statusCode, 200, 'single video with preview timer plays')
+    assert.equal(JSON.parse(timed.body).previewSeconds, 60)
+    assert.equal((await stream('timed-preview-test', '')).statusCode, 401, 'timed class full video stays locked')
     assert.equal((await stream('single-test', '')).statusCode, 401, 'single-video main video stays locked without purchase')
-    assert.equal((await stream('single-no-preview', '__preview__')).statusCode, 401, 'single video without preview clip stays locked')
+    assert.equal((await stream('single-no-preview', '__preview__')).statusCode, 401, 'single video with 0s preview stays locked')
+
+    const catalogRes = await call('GET', '/api/classes')
+    assert.equal(catalogRes.statusCode, 200)
+    const ids = JSON.parse(catalogRes.body).map((c) => c.id)
+    assert.ok(ids.includes('timed-preview-test'), 'real Bunny class appears in public catalogue')
+    assert.ok(!ids.includes('demo-only-test'), 'demo sample class is hidden from public catalogue')
   })
 
-  test('a buyer code works once, and a wrong code is refused', { skip: !online && 'no database' }, async () => {
+  test('a buyer code sets a session cookie and returns paid orders; payments require login', { skip: !online && 'no database' }, async () => {
+    const anonCreate = await call('POST', '/api/payments/create-order', {
+      body: { classIds: ['timed-preview-test'], currency: 'INR', name: 'Guest', email: 'guest@example.com' },
+      ip: '10.0.2.9',
+    })
+    assert.equal(anonCreate.statusCode, 401, 'unauthenticated user cannot create payment order')
+
     const { challengeId, code } = await createCode({ purpose: 'buyer', email: 'b@example.com' })
     const wrong = code === '000000' ? '111111' : '000000'
     assert.equal((await checkCode({ challengeId, code: wrong, purpose: 'buyer' })).ok, false)
     assert.equal((await checkCode({ challengeId, code, purpose: 'admin' })).ok, false, 'an admin code is not a buyer code')
-    const res = await call('POST', '/api/account/verify', { body: { challengeId, code }, ip: '10.0.2.1' })
+    const res = await call('POST', '/api/account/verify', { body: { challengeId, code, name: 'Buyer B' }, ip: '10.0.2.1' })
     assert.equal(res.statusCode, 200)
     const body = JSON.parse(res.body)
     assert.equal(body.orders.length, 1)
     assert.ok(body.orders[0].accessToken)
+    const buyerCookie = String(res.headers['set-cookie'] || '').split(';')[0]
+    assert.ok(buyerCookie.startsWith('soma_buyer='), 'buyer verify sets HttpOnly session cookie')
+
+    const sessionRes = await call('GET', '/api/account/session', { headers: { cookie: buyerCookie } })
+    assert.equal(sessionRes.statusCode, 200)
+    const sessionBody = JSON.parse(sessionRes.body)
+    assert.equal(sessionBody.authenticated, true)
+    assert.equal(sessionBody.user.email, 'b@example.com')
+    assert.equal(sessionBody.orders.length, 1)
+
     const again = await call('POST', '/api/account/verify', { body: { challengeId, code }, ip: '10.0.2.1' })
     assert.equal(again.statusCode, 401)
   })

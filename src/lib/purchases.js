@@ -6,7 +6,12 @@ import { useEffect, useState } from 'react'
 const PURCHASES_KEY = 'field_of_soma_purchases'
 const ORDERS_KEY = 'field_of_soma_orders'
 const TOKENS_KEY = 'field_of_soma_access_tokens'
+const USER_KEY = 'field_of_soma_buyer'
 const EVENT = 'soma_purchases_changed'
+const ACCOUNT_EVENT = 'soma_account_changed'
+
+let accountState = { checked: false, authenticated: false, user: null }
+let sessionFetch = null
 
 const read = (key, fallback = []) => {
   try {
@@ -71,6 +76,98 @@ export function recordOrder(order) {
   window.dispatchEvent(new Event(EVENT))
 }
 
+export function syncServerOrders(orders = [], email = '') {
+  const prevUser = read(USER_KEY, null)
+  const switchedAccount = Boolean(prevUser?.email && email && prevUser.email !== email)
+  const baseOrders = switchedAccount ? [] : getOrders()
+  const mergedOrders = [...orders, ...baseOrders.filter((o) => !orders.some((n) => n.id === o.id))]
+  write(ORDERS_KEY, mergedOrders)
+  const nextOwned = [...new Set(mergedOrders.flatMap((o) => o.classIds || []))]
+  write(PURCHASES_KEY, nextOwned)
+  const nextTokens = switchedAccount ? {} : { ...getAccessTokens() }
+  for (const order of orders) {
+    if (order.accessToken) {
+      for (const id of order.classIds || []) {
+        nextTokens[id] = order.accessToken
+      }
+    }
+  }
+  write(TOKENS_KEY, nextTokens)
+  window.dispatchEvent(new Event(EVENT))
+}
+
+export function setBuyerAccount(user, orders = null) {
+  if (user) {
+    write(USER_KEY, user)
+    accountState = { checked: true, authenticated: true, user }
+  } else {
+    write(USER_KEY, null)
+    accountState = { checked: true, authenticated: false, user: null }
+  }
+  if (Array.isArray(orders)) {
+    syncServerOrders(orders, user?.email || '')
+  }
+  window.dispatchEvent(new Event(ACCOUNT_EVENT))
+}
+
+export async function refreshAccountSession({ force = false } = {}) {
+  if (typeof window === 'undefined') return accountState
+  if (!force && sessionFetch) return sessionFetch
+  sessionFetch = (async () => {
+    try {
+      const res = await fetch('/api/account/session', { credentials: 'same-origin' })
+      if (!res.ok || !res.headers.get('content-type')?.includes('application/json')) {
+        accountState = { ...accountState, checked: true }
+        window.dispatchEvent(new Event(ACCOUNT_EVENT))
+        return accountState
+      }
+      const data = await res.json()
+      if (data?.authenticated && data?.user) {
+        setBuyerAccount(data.user, Array.isArray(data.orders) ? data.orders : [])
+      } else {
+        setBuyerAccount(null)
+      }
+      return accountState
+    } catch {
+      accountState = { ...accountState, checked: true }
+      window.dispatchEvent(new Event(ACCOUNT_EVENT))
+      return accountState
+    }
+  })()
+  return sessionFetch
+}
+
+export async function logoutBuyer() {
+  try {
+    await fetch('/api/account/logout', { method: 'POST', credentials: 'same-origin' })
+  } catch {
+    // clear local state even if offline
+  }
+  write(ORDERS_KEY, [])
+  write(PURCHASES_KEY, [])
+  write(TOKENS_KEY, {})
+  write(USER_KEY, null)
+  accountState = { checked: true, authenticated: false, user: null }
+  sessionFetch = null
+  window.dispatchEvent(new Event(EVENT))
+  window.dispatchEvent(new Event(ACCOUNT_EVENT))
+}
+
+export function useAccount() {
+  const [state, setState] = useState(() => accountState)
+
+  useEffect(() => {
+    const sync = () => setState({ ...accountState })
+    window.addEventListener(ACCOUNT_EVENT, sync)
+    if (!accountState.checked) {
+      refreshAccountSession()
+    }
+    return () => window.removeEventListener(ACCOUNT_EVENT, sync)
+  }, [])
+
+  return state
+}
+
 export function usePurchasedClasses() {
   const [purchases, setPurchases] = useState(getPurchasedClasses)
 
@@ -78,6 +175,9 @@ export function usePurchasedClasses() {
     const update = () => setPurchases(getPurchasedClasses())
     window.addEventListener(EVENT, update)
     window.addEventListener('storage', update)
+    if (!accountState.checked) {
+      refreshAccountSession()
+    }
     return () => {
       window.removeEventListener(EVENT, update)
       window.removeEventListener('storage', update)

@@ -7,17 +7,45 @@
 //
 // `sample` marks content that is still the demo the site launched with. While any of it is
 // on a page, that page keeps its "Draft" note, and demo ratings are never shown to Google.
+import { useEffect, useState } from 'react'
 import { images } from './images.js'
 import { live } from './live.js'
 
 const PRACTICE_IDS = { 'Somatic Movement Therapy': 'somatics', 'Tai Chi': 'tai-chi', 'Creative Movement': 'creative-movement' }
+const CLASSES_EVENT = 'soma_classes_changed'
 
 const rupees = (value) => `₹${Number(value).toLocaleString('en-IN')}`
 const isSample = (doc) => doc?.sample !== false
 
+function parsePreviewSeconds(doc) {
+  if (doc?.previewSeconds !== undefined && doc?.previewSeconds !== null && doc.previewSeconds !== '') {
+    return Math.max(0, Math.floor(Number(doc.previewSeconds) || 0))
+  }
+  const text = String(doc?.previewLength ?? '').trim()
+  const minMatch = text.match(/^(\d+(?:\.\d+)?)\s*(?:m|min|mins|minute|minutes)$/i)
+  if (minMatch) return Math.round(Number(minMatch[1]) * 60)
+  const secMatch = text.match(/^(\d+(?:\.\d+)?)\s*(?:s|sec|secs|second|seconds)$/i)
+  if (secMatch) return Math.round(Number(secMatch[1]))
+  if (/^\d+(?::\d+)+$/.test(text)) {
+    return text.split(':').map(Number).reduce((t, p) => t * 60 + (Number.isFinite(p) ? p : 0), 0)
+  }
+  return 0
+}
+
+export function formatPreviewTimerLabel(seconds) {
+  const s = Math.max(0, Math.floor(Number(seconds) || 0))
+  if (!s) return ''
+  if (s < 60) return `${s} sec`
+  if (s % 60 === 0) return `${s / 60} min`
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
+}
+
 export function photoFor(id) {
   if (!id) return null
   if (images[id]) return images[id]
+  if (String(id).startsWith('http://') || String(id).startsWith('https://')) {
+    return { src: String(id), alt: '' }
+  }
   const photo = (live?.photos || []).find((p) => p.id === id)
   return photo?.src ? { src: photo.src, alt: photo.alt || '' } : null
 }
@@ -27,65 +55,117 @@ const monthYear = (iso) => {
   return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })
 }
 
+function mapLiveClass(doc, base = {}, reviews = []) {
+  const sample = isSample(doc)
+  const own = reviews.filter((r) => r.classId === doc.id && Number(r.stars) > 0)
+  const rating = own.length ? Math.round((own.reduce((t, r) => t + Number(r.stars), 0) / own.length) * 10) / 10 : null
+  const price = Number(doc.priceValue) || 0
+  const original = Number(doc.originalValue) || 0
+  const previewSeconds = parsePreviewSeconds(doc)
+  const previewLength = doc.previewLength || formatPreviewTimerLabel(previewSeconds)
+  return {
+    ...base,
+    id: doc.id,
+    practiceName: doc.practiceName || base.practiceName || '',
+    practice: PRACTICE_IDS[doc.practiceName] || base.practice || 'somatics',
+    title: doc.title || base.title,
+    subtitle: doc.subtitle ?? base.subtitle ?? '',
+    focus: base.focus || doc.subtitle || '',
+    duration: doc.duration || base.duration || '',
+    level: doc.level || base.level || 'All levels',
+    price: rupees(price),
+    originalPrice: original > price ? rupees(original) : '',
+    rating: rating ?? null,
+    ratingCount: own.length,
+    studentsCount: null,
+    lastUpdated: monthYear(doc.updatedAt) || base.lastUpdated || '',
+    image: photoFor(doc.imageId) || (doc.image?.src ? doc.image : null) || base.image || images.kirtiContemplationLeaves,
+    overview: doc.overview?.length ? doc.overview : base.overview || [],
+    whatYouWillLearn: doc.whatYouWillLearn?.length ? doc.whatYouWillLearn : base.whatYouWillLearn || [],
+    requirements: doc.requirements?.length ? doc.requirements : base.requirements || [],
+    includes: [],
+    curriculum: (doc.lessons || []).map((lesson, index) => {
+      const id = String(lesson.id || `lesson-${index + 1}`).replace(`${doc.id}-`, '')
+      const was = (base.curriculum || []).find((l) => l.id === id) || {}
+      return { ...was, id, title: lesson.title || was.title, duration: lesson.length || was.duration || '', previewable: Boolean(lesson.preview) }
+    }),
+    timeline: Array.isArray(doc.timeline)
+      ? doc.timeline.map((ch, index) => ({
+          id: ch.id || `ch-${index + 1}`,
+          timestamp: ch.timestamp || '',
+          title: ch.title || '',
+          description: ch.description || '',
+        }))
+      : [],
+    previewUrl: base.previewUrl || '',
+    previewSeconds,
+    hasPreview: Boolean(doc.hasPreview || previewSeconds > 0 || doc.previewVideo || base.previewUrl || (doc.lessons || []).some((l) => l.preview)),
+    previewLength,
+    videoUrl: '',
+    sample,
+  }
+}
+
 export function overlayClasses(classes) {
-  if (!live?.classes) {
-    classes.items.forEach((item) => {
-      item.sample = Boolean(classes.placeholder)
-    })
+  if (!Array.isArray(live?.classes)) {
+    classes.items = []
+    classes.placeholder = false
     return
   }
   const reviews = live.reviews || []
   const items = live.classes.map((doc) => {
     const base = classes.items.find((item) => item.id === doc.id) || {}
-    const sample = isSample(doc)
-    const own = reviews.filter((r) => r.classId === doc.id && Number(r.stars) > 0)
-    const rating = own.length ? Math.round((own.reduce((t, r) => t + Number(r.stars), 0) / own.length) * 10) / 10 : null
-    const price = Number(doc.priceValue) || 0
-    const original = Number(doc.originalValue) || 0
-    return {
-      ...base,
-      id: doc.id,
-      practiceName: doc.practiceName || base.practiceName || '',
-      practice: PRACTICE_IDS[doc.practiceName] || base.practice || 'somatics',
-      title: doc.title || base.title,
-      subtitle: doc.subtitle ?? base.subtitle ?? '',
-      focus: base.focus || doc.subtitle || '',
-      duration: doc.duration || base.duration || '',
-      level: doc.level || base.level || 'All levels',
-      price: rupees(price),
-      originalPrice: original > price ? rupees(original) : '',
-      // Real ratings come only from approved reviews; the demo keeps its sample numbers
-      rating: rating ?? (sample ? base.rating : null),
-      ratingCount: own.length || (sample ? base.ratingCount : 0),
-      studentsCount: sample ? base.studentsCount : null,
-      lastUpdated: sample ? base.lastUpdated : monthYear(doc.updatedAt) || base.lastUpdated || '',
-      image: photoFor(doc.imageId) || base.image || images.kirtiContemplationLeaves,
-      overview: doc.overview?.length ? doc.overview : base.overview || [],
-      whatYouWillLearn: doc.whatYouWillLearn?.length ? doc.whatYouWillLearn : base.whatYouWillLearn || [],
-      requirements: doc.requirements?.length ? doc.requirements : base.requirements || [],
-      includes: sample ? base.includes || [] : [],
-      curriculum: (doc.lessons || []).map((lesson, index) => {
-        const id = String(lesson.id || `lesson-${index + 1}`).replace(`${doc.id}-`, '')
-        const was = (base.curriculum || []).find((l) => l.id === id) || {}
-        return { ...was, id, title: lesson.title || was.title, duration: lesson.length || was.duration || '', previewable: Boolean(lesson.preview) }
-      }),
-      timeline: Array.isArray(doc.timeline)
-        ? doc.timeline.map((ch, index) => ({
-            id: ch.id || `ch-${index + 1}`,
-            timestamp: ch.timestamp || '',
-            title: ch.title || '',
-            description: ch.description || '',
-          }))
-        : [],
-      previewUrl: base.previewUrl || '',
-      hasPreview: Boolean(doc.hasPreview || doc.previewVideo || base.previewUrl || (doc.lessons || []).some((l) => l.preview)),
-      previewLength: doc.previewLength || '',
-      videoUrl: '',
-      sample,
-    }
+    return mapLiveClass(doc, base, reviews)
   })
   classes.items.splice(0, classes.items.length, ...items)
-  classes.placeholder = items.some((item) => item.sample)
+  classes.placeholder = false
+}
+
+let fetchedLiveOnce = false
+let fetchingLive = null
+
+export async function refreshLiveClasses(classes) {
+  if (typeof window === 'undefined') return classes.items
+  if (fetchingLive) return fetchingLive
+  fetchingLive = (async () => {
+    try {
+      const res = await fetch('/api/classes')
+      if (!res.ok || !res.headers.get('content-type')?.includes('application/json')) return classes.items
+      const docs = await res.json()
+      if (!Array.isArray(docs)) return classes.items
+      const reviews = live?.reviews || []
+      const items = docs.map((doc) => {
+        const base = classes.items.find((item) => item.id === doc.id) || {}
+        return mapLiveClass(doc, base, reviews)
+      })
+      classes.items.splice(0, classes.items.length, ...items)
+      classes.placeholder = false
+      window.dispatchEvent(new Event(CLASSES_EVENT))
+      return items
+    } catch {
+      return classes.items
+    } finally {
+      fetchedLiveOnce = true
+      fetchingLive = null
+    }
+  })()
+  return fetchingLive
+}
+
+export function useLiveClasses(classes) {
+  const [tick, setTick] = useState(0)
+
+  useEffect(() => {
+    const onChange = () => setTick((t) => t + 1)
+    window.addEventListener(CLASSES_EVENT, onChange)
+    if (!fetchedLiveOnce) {
+      refreshLiveClasses(classes)
+    }
+    return () => window.removeEventListener(CLASSES_EVENT, onChange)
+  }, [classes])
+
+  void tick
+  return classes.items
 }
 
 export function overlayArticles(articles) {

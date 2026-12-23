@@ -2,6 +2,7 @@
 // emails or the admin's notes.
 import { ensureDb, getCollection } from '../config/db.js'
 import { createRateLimiter } from '../middleware/rateLimit.js'
+import { hasPublishedBunnyVideo, toPublicClassDoc } from '../services/records.js'
 
 const reviewLimiter = createRateLimiter({ bucket: 'reviews', maxRequests: 3, windowMs: 3_600_000 })
 
@@ -12,11 +13,16 @@ export default async function contentRoutes(fastify) {
     await ensureDb()
     cacheFor(reply, 60)
     const items = (await getCollection('classes')?.find({ status: 'Published' }, { projection: { _id: 0, sold: 0, revenue: 0 } }).toArray()) || []
-    // Video file details stay private: a buyer gets them through /api/videos/stream-url
-    return items.map(({ video: _v, previewVideo, lessons = [], ...c }) => ({
-      ...c,
-      hasPreview: Boolean(previewVideo || lessons.some((l) => l.preview)),
-      lessons: lessons.map(({ video: _video, ...lesson }) => lesson),
+    const visible = items.filter(hasPublishedBunnyVideo)
+    const imageIds = visible.map((c) => c.imageId).filter(Boolean)
+    const uploadedPhotos = imageIds.length
+      ? (await getCollection('photos')?.find({ id: { $in: imageIds } }, { projection: { _id: 0, id: 1, src: 1, alt: 1 } }).toArray()) || []
+      : []
+    const photoMap = new Map(uploadedPhotos.filter((p) => p.src).map((p) => [p.id, { src: p.src, alt: p.alt || '' }]))
+    // Only show classes uploaded/linked via Bunny; video GUIDs stay private on the server
+    return visible.map((doc) => ({
+      ...toPublicClassDoc(doc),
+      ...(doc.imageId && photoMap.has(doc.imageId) ? { image: photoMap.get(doc.imageId) } : {}),
     }))
   })
 

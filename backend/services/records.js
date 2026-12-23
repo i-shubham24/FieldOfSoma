@@ -35,6 +35,57 @@ export async function getCatalog() {
   )
 }
 
+export function parseDurationToSeconds(value) {
+  if (typeof value === 'number' && Number.isFinite(value)) return Math.max(0, Math.floor(value))
+  const text = String(value ?? '').trim()
+  if (!text) return 0
+  const minMatch = text.match(/^(\d+(?:\.\d+)?)\s*(?:m|min|mins|minute|minutes)$/i)
+  if (minMatch) return Math.max(0, Math.round(Number(minMatch[1]) * 60))
+  const secMatch = text.match(/^(\d+(?:\.\d+)?)\s*(?:s|sec|secs|second|seconds)$/i)
+  if (secMatch) return Math.max(0, Math.round(Number(secMatch[1])))
+  if (/^\d+(?::\d+)+$/.test(text)) {
+    return text.split(':').map(Number).reduce((sum, part) => sum * 60 + (Number.isFinite(part) ? part : 0), 0)
+  }
+  return 0
+}
+
+export function previewSecondsFor(doc) {
+  if (!doc) return 0
+  if (doc.previewSeconds !== undefined && doc.previewSeconds !== null && doc.previewSeconds !== '') {
+    return Math.max(0, Math.floor(Number(doc.previewSeconds) || 0))
+  }
+  const fromLength = parseDurationToSeconds(doc.previewLength)
+  if (fromLength > 0) return fromLength
+  if (Number(doc.previewVideo?.duration) > 0) return Math.floor(Number(doc.previewVideo.duration))
+  const legacyPreview = Array.isArray(doc.lessons) ? doc.lessons.find((l) => l.preview) : null
+  if (legacyPreview) return parseDurationToSeconds(legacyPreview.length) || 60
+  return 0
+}
+
+export function hasPublishedBunnyVideo(doc) {
+  if (!doc || doc.status !== 'Published') return false
+  if (doc.video?.bunnyVideoId && doc.video?.sample !== true) return true
+  if (doc.bunnyVideoId) return true
+  if (
+    Array.isArray(doc.lessons) &&
+    doc.lessons.some((l) => (l.bunnyVideoId || l.video?.bunnyVideoId) && l.video?.sample !== true)
+  ) {
+    return true
+  }
+  return false
+}
+
+export function toPublicClassDoc(doc) {
+  const { sold: _s, revenue: _r, video: _v, previewVideo, lessons = [], ...rest } = doc
+  const previewSeconds = previewSecondsFor(doc)
+  return {
+    ...rest,
+    previewSeconds,
+    hasPreview: Boolean(previewSeconds > 0 || previewVideo?.bunnyVideoId || lessons.some((l) => l.preview)),
+    lessons: lessons.map(({ video: _video, ...lesson }) => lesson),
+  }
+}
+
 export function catalogFromClasses(classes) {
   return Object.fromEntries(
     classes

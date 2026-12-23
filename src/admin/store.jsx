@@ -94,6 +94,7 @@ function normalize(server) {
       ...c,
       video,
       previewVideo: c.previewVideo ?? legacyPreview,
+      previewSeconds: c.previewSeconds ?? '',
       previewLength: c.previewLength ?? '',
       timeline: Array.isArray(c.timeline) ? c.timeline : [],
       lessons,

@@ -1,5 +1,6 @@
 import crypto from 'node:crypto'
 import { getCollection, isDbConnected } from '../config/db.js'
+import { previewSecondsFor } from './records.js'
 
 const SAFE_ID_PATTERN = /^[a-zA-Z0-9_-]{3,80}$/
 
@@ -73,6 +74,17 @@ export async function resolveBunnyVideoId({ classId, lessonId }) {
           const legacyGuid = legacyPreview?.bunnyVideoId || legacyPreview?.video?.bunnyVideoId
           if (legacyGuid && SAFE_ID_PATTERN.test(String(legacyGuid))) {
             return String(legacyGuid)
+          }
+          if (previewSecondsFor(doc) > 0) {
+            const singleGuid = doc.video?.bunnyVideoId || doc.bunnyVideoId
+            if (singleGuid && SAFE_ID_PATTERN.test(String(singleGuid))) {
+              return String(singleGuid)
+            }
+            const firstVideo = Array.isArray(doc.lessons) ? doc.lessons.find((l) => l.bunnyVideoId || l.video?.bunnyVideoId) : null
+            const firstGuid = firstVideo?.bunnyVideoId || firstVideo?.video?.bunnyVideoId
+            if (firstGuid && SAFE_ID_PATTERN.test(String(firstGuid))) {
+              return String(firstGuid)
+            }
           }
           return null
         }

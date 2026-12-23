@@ -5,6 +5,7 @@ import { HandbagSimpleIcon } from '@phosphor-icons/react/dist/csr/HandbagSimple'
 import { images } from '../../content/images'
 import { site } from '../../content/site'
 import { useCart } from '../../lib/cart'
+import { logoutBuyer, useAccount } from '../../lib/purchases'
 import { lockScroll, unlockScroll } from '../../lib/useDialog'
 import SomaticPause from '../interactive/SomaticPause'
 import ContactLinks from '../ui/ContactLinks'
@@ -40,6 +41,7 @@ export default function Header() {
   const reduce = useReducedMotion()
   const navigate = useNavigate()
   const { count: cartCount } = useCart()
+  const account = useAccount()
   const location = useLocation()
   const menuRef = useRef(null)
   const buttonRef = useRef(null)
@@ -365,14 +367,36 @@ export default function Header() {
                     <p className="font-sans text-label font-medium tracking-[0.16em] text-soma-clay-deep uppercase">
                       Members
                     </p>
-                    <div className="mt-1.5">
-                      <Link
-                        to="/login"
-                        onClick={close}
-                        className="tap-area link-rest pb-0.5 text-[0.875rem] text-soma-ink/80 hover:text-soma-ink"
-                      >
-                        Log in
-                      </Link>
+                    <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1">
+                      {account.authenticated ? (
+                        <>
+                          <Link
+                            to="/classes?tab=my-videos"
+                            onClick={close}
+                            className="tap-area link-rest pb-0.5 text-[0.875rem] text-soma-ink/80 hover:text-soma-ink"
+                          >
+                            My Videos
+                          </Link>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              logoutBuyer()
+                              close()
+                            }}
+                            className="tap-area link-rest cursor-pointer pb-0.5 text-[0.875rem] text-soma-clay-deep hover:text-soma-ink"
+                          >
+                            Log out
+                          </button>
+                        </>
+                      ) : (
+                        <Link
+                          to="/login"
+                          onClick={close}
+                          className="tap-area link-rest pb-0.5 text-[0.875rem] text-soma-ink/80 hover:text-soma-ink"
+                        >
+                          Log in
+                        </Link>
+                      )}
                     </div>
                   </motion.div>
                   </div>

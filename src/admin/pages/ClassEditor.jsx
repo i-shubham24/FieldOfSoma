@@ -8,7 +8,6 @@ import { CheckCircleIcon } from '@phosphor-icons/react/dist/csr/CheckCircle'
 import { CircleIcon } from '@phosphor-icons/react/dist/csr/Circle'
 import { PlusIcon } from '@phosphor-icons/react/dist/csr/Plus'
 import { TrashIcon } from '@phosphor-icons/react/dist/csr/Trash'
-import { classes as siteClasses } from '../../content/classes'
 import LessonVideo from '../LessonVideo'
 import PhotoPicker from '../PhotoPicker'
 import SearchPreview from '../SearchPreview'
@@ -20,15 +19,37 @@ import { formatDuration, newId, rupees, slugify } from '../util'
 import NotFound from './NotFound'
 
 const LEVELS = ['All levels', 'Beginners', 'Some experience']
-const ON_SITE = new Set(siteClasses.items.map((c) => c.id))
+const PREVIEW_PRESETS = [
+  ['No preview', 0],
+  ['30 sec', 30],
+  ['1 min', 60],
+  ['2 min', 120],
+  ['3 min', 180],
+]
 
 const blankChapter = () => ({ id: newId('ch'), timestamp: '', title: '', description: '' })
 
-const parseSecs = (length) =>
-  String(length ?? '')
-    .split(':')
-    .map(Number)
-    .reduce((total, part) => total * 60 + (Number.isFinite(part) ? part : 0), 0)
+const parseSecs = (length) => {
+  if (typeof length === 'number' && Number.isFinite(length)) return Math.max(0, Math.floor(length))
+  const text = String(length ?? '').trim()
+  if (!text) return 0
+  const minMatch = text.match(/^(\d+(?:\.\d+)?)\s*(?:m|min|mins|minute|minutes)$/i)
+  if (minMatch) return Math.round(Number(minMatch[1]) * 60)
+  const secMatch = text.match(/^(\d+(?:\.\d+)?)\s*(?:s|sec|secs|second|seconds)$/i)
+  if (secMatch) return Math.round(Number(secMatch[1]))
+  if (/^\d+(?::\d+)+$/.test(text)) {
+    return text.split(':').map(Number).reduce((total, part) => total * 60 + (Number.isFinite(part) ? part : 0), 0)
+  }
+  return 0
+}
+
+function formatPreviewLabel(seconds) {
+  const s = Math.max(0, Math.floor(Number(seconds) || 0))
+  if (!s) return ''
+  if (s < 60) return `${s} sec`
+  if (s % 60 === 0) return `${s / 60} min`
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
+}
 
 function legacyLessonsToTimeline(lessons = []) {
   let cursor = 0
@@ -54,8 +75,7 @@ const BLANK = {
   status: 'Draft',
   imageId: null,
   video: null,
-  previewVideo: null,
-  previewLength: '',
+  previewSeconds: 60,
   timeline: [],
   overview: [],
   whatYouWillLearn: [''],
@@ -69,6 +89,10 @@ function toForm(source) {
   const video = source.video ?? lessons.find((l) => l.video)?.video ?? null
   const previewVideo =
     source.previewVideo ?? lessons.find((l) => l.preview && l.video && l.video.id !== video?.id)?.video ?? null
+  const previewSeconds =
+    source.previewSeconds !== undefined && source.previewSeconds !== null && source.previewSeconds !== ''
+      ? Math.max(0, Math.floor(Number(source.previewSeconds) || 0))
+      : parseSecs(source.previewLength) || (previewVideo?.duration ? Math.floor(Number(previewVideo.duration)) : 0)
   const timeline = Array.isArray(source.timeline) && source.timeline.length
     ? source.timeline.map((ch) => ({
         id: ch.id || newId('ch'),
@@ -88,8 +112,7 @@ function toForm(source) {
     status: source.status,
     imageId: source.imageId ?? null,
     video,
-    previewVideo,
-    previewLength: source.previewLength ?? (previewVideo?.duration ? formatDuration(previewVideo.duration) : ''),
+    previewSeconds,
     timeline,
     about: (source.overview ?? []).join('\n\n'),
     learn: source.whatYouWillLearn?.length ? [...source.whatYouWillLearn] : [''],
@@ -107,7 +130,7 @@ const lines = (text) =>
 
 function fromForm(form) {
   const totalSeconds = form.video?.duration || 0
-  const previewSeconds = form.previewVideo?.duration || 0
+  const previewSeconds = Math.max(0, Math.floor(Number(form.previewSeconds) || 0))
   return {
     title: form.title.trim(),
     subtitle: form.subtitle.trim(),
@@ -119,8 +142,9 @@ function fromForm(form) {
     status: form.status,
     imageId: form.imageId,
     video: form.video,
-    previewVideo: form.previewVideo,
-    previewLength: form.previewLength.trim() || (previewSeconds ? formatDuration(previewSeconds) : ''),
+    previewVideo: null,
+    previewSeconds,
+    previewLength: formatPreviewLabel(previewSeconds),
     timeline: form.timeline
       .map((ch) => ({
         id: ch.id,
@@ -285,7 +309,7 @@ function Editor({ id }) {
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
           <SampleNote />
-          {!isNew && ON_SITE.has(id) ? (
+          {!isNew && saved?.status === 'Published' && saved?.video?.bunnyVideoId ? (
             <a href={`/classes/${id}`} target="_blank" rel="noreferrer" className={button.outline}>
               See it on the site
               <ArrowSquareOutIcon size={15} aria-hidden="true" />
@@ -360,7 +384,7 @@ function Editor({ id }) {
 
           <Section
             title="Class video"
-            hint="Upload one recording or choose it from your Bunny library. Students unlock this video once they buy the class."
+            hint="Upload one full class recording or choose it from your Bunny library. Visitors can watch the preview timer below; buyers unlock the full recording."
           >
             <LessonVideo
               video={form.video}
@@ -378,35 +402,81 @@ function Editor({ id }) {
           </Section>
 
           <Section
-            title="Free preview (optional)"
-            hint="A short clip anyone can watch before buying. Leave empty if you only want buyers to watch."
+            title="Free preview timer"
+            hint="Set how long visitors can preview this same video before playback stops and asks them to purchase."
           >
-            <LessonVideo
-              video={form.previewVideo}
-              lessonName={`${form.title || 'this class'} preview`}
-              onBusy={(on) => setBusy((current) => ({ ...current, preview: on }))}
-              onChange={(previewVideo) => {
-                setForm((current) => ({
-                  ...current,
-                  previewVideo,
-                  previewLength:
-                    previewVideo?.duration && !current.previewLength ? formatDuration(previewVideo.duration) : current.previewLength,
-                }))
-                setNotice(null)
-              }}
-            />
-            <div className="flex flex-col gap-2 sm:max-w-[200px]">
-              <label htmlFor="class-preview-length" className={label}>
-                Preview length
-              </label>
-              <input
-                id="class-preview-length"
-                value={form.previewLength}
-                onChange={set('previewLength')}
-                placeholder={form.previewVideo?.duration ? formatDuration(form.previewVideo.duration) : '2:30'}
-                className={`${field} h-11`}
-              />
+            <div className="flex flex-wrap gap-2">
+              {PREVIEW_PRESETS.map(([labelText, secs]) => {
+                const active = form.previewSeconds === secs
+                return (
+                  <button
+                    key={secs}
+                    type="button"
+                    onClick={() => update('previewSeconds', secs)}
+                    className={`min-h-10 cursor-pointer rounded-[2px] border px-3.5 text-[0.8125rem] font-medium transition-colors ${
+                      active
+                        ? 'border-soma-moss bg-soma-moss text-soma-paper'
+                        : 'border-[#D8CFC1] bg-soma-paper text-soma-ink hover:border-soma-ink'
+                    }`}
+                  >
+                    {labelText}
+                  </button>
+                )
+              })}
             </div>
+
+            <div className="grid max-w-[260px] grid-cols-2 gap-3">
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor="preview-min" className={label}>
+                  Minutes
+                </label>
+                <input
+                  id="preview-min"
+                  type="number"
+                  min="0"
+                  max="120"
+                  inputMode="numeric"
+                  value={Math.floor((Number(form.previewSeconds) || 0) / 60)}
+                  onChange={(event) => {
+                    const mins = Math.max(0, Math.min(120, Math.floor(Number(event.target.value) || 0)))
+                    const secs = (Number(form.previewSeconds) || 0) % 60
+                    update('previewSeconds', mins * 60 + secs)
+                  }}
+                  className={`${field} h-11 tabular-nums`}
+                />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor="preview-sec" className={label}>
+                  Seconds
+                </label>
+                <input
+                  id="preview-sec"
+                  type="number"
+                  min="0"
+                  max="59"
+                  inputMode="numeric"
+                  value={(Number(form.previewSeconds) || 0) % 60}
+                  onChange={(event) => {
+                    const mins = Math.floor((Number(form.previewSeconds) || 0) / 60)
+                    const secs = Math.max(0, Math.min(59, Math.floor(Number(event.target.value) || 0)))
+                    update('previewSeconds', mins * 60 + secs)
+                  }}
+                  className={`${field} h-11 tabular-nums`}
+                />
+              </div>
+            </div>
+
+            <p
+              className={`text-[0.8125rem] ${
+                videoSeconds > 0 && form.previewSeconds >= videoSeconds ? 'font-medium text-[#8E3519]' : 'text-[#5E5045]'
+              }`}
+            >
+              {form.previewSeconds <= 0
+                ? 'Preview is turned off. Only signed-in buyers can watch this class.'
+                : videoSeconds > 0 && form.previewSeconds >= videoSeconds
+                  ? `Preview time (${formatDuration(form.previewSeconds)}) is as long as the full class (${formatDuration(videoSeconds)}). Shorten it so viewers need to buy to finish watching.`
+                  : `Preview plays for ${formatPreviewLabel(form.previewSeconds)}${videoSeconds ? ` out of ${formatDuration(videoSeconds)}` : ''}, then stops and invites viewers to purchase.`}
+            </p>
           </Section>
 
           <Section

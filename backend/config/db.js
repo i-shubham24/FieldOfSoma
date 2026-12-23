@@ -33,8 +33,10 @@ async function ensureIndexes(database) {
     database.collection('writing').createIndex({ id: 1 }, { unique: true }),
     database.collection('reviews').createIndex({ id: 1 }, { unique: true }),
     database.collection('subscribers').createIndex({ email: 1 }, { unique: true }),
+    database.collection('members').createIndex({ email: 1 }, { unique: true }),
     // Short-lived records clean themselves up
     database.collection('admin_sessions').createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
+    database.collection('buyer_sessions').createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
     database.collection('login_codes').createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
     database.collection('rate_limits').createIndex({ resetAt: 1 }, { expireAfterSeconds: 0 }),
     database.collection('error_logs').createIndex({ createdAt: 1 }, { expireAfterSeconds: 30 * day }),

@@ -1,4 +1,4 @@
-import { getAdminSession } from '../middleware/auth.js'
+import { getAdminSession, getBuyerSession } from '../middleware/auth.js'
 import { createRateLimiter } from '../middleware/rateLimit.js'
 import {
   handleCreatePaymentOrder,
@@ -20,14 +20,41 @@ export function sendResult(reply, result) {
   return payload
 }
 
-export default async function paymentRoutes(fastify) {
-  fastify.post('/payments/create-order', { preHandler: paymentLimiter }, async (request, reply) =>
-    sendResult(reply, await handleCreatePaymentOrder(request.body)),
-  )
+async function requireBuyer(request, reply) {
+  const buyer = await getBuyerSession(request)
+  if (!buyer?.email) {
+    reply.status(401)
+    return null
+  }
+  return buyer
+}
 
-  fastify.post('/payments/verify', { preHandler: paymentLimiter }, async (request, reply) =>
-    sendResult(reply, await handleVerifyPaymentOrder(request.body)),
-  )
+export default async function paymentRoutes(fastify) {
+  fastify.post('/payments/create-order', { preHandler: paymentLimiter }, async (request, reply) => {
+    const buyer = await requireBuyer(request, reply)
+    if (!buyer) return { ok: false, error: 'Please sign in with your email before making a purchase.' }
+    return sendResult(
+      reply,
+      await handleCreatePaymentOrder({
+        ...(request.body || {}),
+        email: buyer.email,
+        name: buyer.name || request.body?.name || '',
+      }),
+    )
+  })
+
+  fastify.post('/payments/verify', { preHandler: paymentLimiter }, async (request, reply) => {
+    const buyer = await requireBuyer(request, reply)
+    if (!buyer) return { ok: false, error: 'Please sign in with your email before completing payment.' }
+    return sendResult(
+      reply,
+      await handleVerifyPaymentOrder({
+        ...(request.body || {}),
+        email: buyer.email,
+        name: buyer.name || request.body?.name || '',
+      }),
+    )
+  })
 
   // Razorpay signs the exact bytes it sends, so the check uses the raw body
   fastify.post('/payments/webhook', async (request, reply) =>
@@ -41,10 +68,16 @@ export default async function paymentRoutes(fastify) {
     ),
   )
 
-  // A buyer (with a signed access token or a real paid order) or the signed-in admin
+  // A buyer (with a signed access token, logged-in paid order, or signed-in admin) or free preview
   fastify.post('/videos/stream-url', { preHandler: streamLimiter }, async (request, reply) => {
-    const isAdmin = Boolean(await getAdminSession(request))
-    return sendResult(reply, await handleGetStreamUrl(request.body, { isAdmin }))
+    const [adminSession, buyerSession] = await Promise.all([getAdminSession(request), getBuyerSession(request)])
+    return sendResult(
+      reply,
+      await handleGetStreamUrl(request.body, {
+        isAdmin: Boolean(adminSession),
+        buyerEmail: buyerSession?.email || '',
+      }),
+    )
   })
 
   fastify.post('/collaborations', { preHandler: collabLimiter }, async (request, reply) =>

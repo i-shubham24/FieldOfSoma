@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { classes } from '../content/classes'
+import { useLiveClasses } from '../content/overlay'
 
 // The cart lives in this browser (localStorage), like a guest cart on any shop.
 const STORAGE_KEY = 'field_of_soma_cart'
@@ -54,6 +55,7 @@ export function totalsFor(items) {
 }
 
 export function useCart() {
+  useLiveClasses(classes)
   const [ids, setIds] = useState(read)
 
   useEffect(() => {

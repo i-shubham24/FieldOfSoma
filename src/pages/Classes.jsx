@@ -10,6 +10,7 @@ import RevealLines from '../components/motion/RevealLines'
 import DraftNote from '../components/ui/DraftNote'
 import TextLink from '../components/ui/TextLink'
 import { classes } from '../content/classes'
+import { useLiveClasses } from '../content/overlay'
 import { PAGE_TOP } from '../lib/layout'
 import { EASE } from '../lib/motion'
 import { priceValue, useCart } from '../lib/cart'
@@ -189,12 +190,16 @@ function CinemaSection({ item, isPurchased, inCart, onAddToCart, onPreview, onPl
                   <span className="font-sans text-3xl font-semibold text-soma-ink tabular-nums">
                     {item.price}
                   </span>
-                  <span className="text-base text-soma-clay-deep line-through tabular-nums">
-                    {item.originalPrice}
-                  </span>
-                  <span className="text-xs font-semibold uppercase text-soma-moss tracking-wider">
-                    Special Price
-                  </span>
+                  {item.originalPrice && priceValue(item.originalPrice) > priceValue(item.price) ? (
+                    <>
+                      <span className="text-base text-soma-clay-deep line-through tabular-nums">
+                        {item.originalPrice}
+                      </span>
+                      <span className="text-xs font-semibold uppercase text-soma-moss tracking-wider">
+                        Special Price
+                      </span>
+                    </>
+                  ) : null}
                 </>
               )}
             </div>
@@ -240,6 +245,7 @@ function CinemaSection({ item, isPurchased, inCart, onAddToCart, onPreview, onPl
 }
 
 function Library() {
+  useLiveClasses(classes)
   const [searchParams, setSearchParams] = useSearchParams()
   const tabParam = searchParams.get('tab')
   const { purchases, isPurchased } = usePurchasedClasses()
@@ -367,6 +373,31 @@ function Library() {
             >
               Explore Available Classes &rarr;
             </button>
+          </div>
+        </div>
+      ) : null}
+
+      {/* Empty State when no published Bunny classes match */}
+      {filter !== 'my-videos' && visible.length === 0 ? (
+        <div className="shell my-12">
+          <div className="mx-auto max-w-lg border border-soma-sand bg-soma-linen/50 p-8 sm:p-12 text-center">
+            <h3 className="font-display text-2xl text-soma-ink">
+              Recorded classes are on the way
+            </h3>
+            <p className="mt-3 text-sm text-soma-clay-deep font-light leading-relaxed">
+              {filter === 'all'
+                ? 'Kirti is publishing her recorded classes now. Check back soon, or write to inquire about live sessions.'
+                : 'No classes in this practice are published yet.'}
+            </p>
+            {filter !== 'all' ? (
+              <button
+                type="button"
+                onClick={() => handleFilterChange('all')}
+                className="mt-6 cursor-pointer bg-soma-moss px-6 py-3 text-xs font-medium uppercase tracking-wider text-soma-paper transition-colors hover:bg-soma-moss-light"
+              >
+                Show All Classes &rarr;
+              </button>
+            ) : null}
           </div>
         </div>
       ) : null}

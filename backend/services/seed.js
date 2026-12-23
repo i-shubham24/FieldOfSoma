@@ -2,10 +2,10 @@ import { getCollection, isDbConnected } from '../config/db.js'
 import { isProduction } from '../middleware/auth.js'
 import { seedData } from '../../src/admin/sampleData.js'
 
-// The website's own content (classes, writing, testimonials, schedule, photos, profile and
-// policies). Safe for the live database: it is what the site already shows, so the admin
-// starts from the real site. Each part is added only when its collection is empty.
-const SITE_CONTENT = ['classes', 'writing', 'testimonials', 'schedule', 'photos']
+// The website's own editorial content (writing, testimonials, schedule, photos, profile
+// and policies). Recorded classes are never auto-seeded so only real classes uploaded from
+// Bunny appear on the live site.
+const SITE_CONTENT = ['writing', 'testimonials', 'schedule', 'photos']
 
 // Made-up people, orders and messages that only show how the admin screens look.
 // These never go into a production database.

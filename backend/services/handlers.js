@@ -14,7 +14,7 @@ import {
   verifySignedPayload,
 } from './razorpay.js'
 import { createBunnyTusUpload, getBunnyConfig, resolveBunnyVideoId, signBunnyEmbedUrl, signBunnyHlsUrl } from './bunny.js'
-import { getCatalog, messageRecord, orderRecord } from './records.js'
+import { getCatalog, messageRecord, orderRecord, previewSecondsFor } from './records.js'
 import { bunnyStorageConfigured } from './photos.js'
 
 const SITE_URL = (process.env.SITE_URL || 'https://www.fieldofsoma.com').replace(/\/$/, '')
@@ -57,6 +57,36 @@ async function savePaidOrder(doc) {
   const order = created ? doc : await col.findOne({ $or: [{ id: doc.id }, { paymentId: doc.paymentId }] }, { projection: { _id: 0 } })
 
   if (created) {
+    if (isEmail(order.email)) {
+      const members = getCollection('members')
+      if (members) {
+        const joined = new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' })
+        await members
+          .updateOne(
+            { email: order.email },
+            {
+              $setOnInsert: {
+                id: `m_${Date.now()}`,
+                email: order.email,
+                name: order.name || order.email.split('@')[0],
+                joined,
+                fieldNotes: false,
+                note: '',
+                createdAt: new Date().toISOString(),
+              },
+              $set: {
+                ...(order.name ? { name: order.name } : {}),
+                lastVisit: 'Today',
+                updatedAt: new Date().toISOString(),
+              },
+              $addToSet: { owns: { $each: order.classIds || [] } },
+              $inc: { spent: Number(order.total) || 0 },
+            },
+            { upsert: true },
+          )
+          .catch(() => {})
+      }
+    }
     await Promise.allSettled([sendReceipt(order), notifyKirtiOfOrder(order)])
   }
   return { order, created, saved: true }
@@ -251,23 +281,27 @@ export async function handlePaymentWebhook({ rawBodyString, parsedBody, signatur
 
 /* Video */
 
-// True only for a published class's dedicated preview clip or a lesson marked preview
+// True only for a published class with a preview timer, legacy preview clip, or preview lesson
 export async function isFreePreviewLesson(classId, lessonId) {
   if (!/^[a-zA-Z0-9_-]{1,80}$/.test(classId) || !/^[a-zA-Z0-9_:-]{1,80}$/.test(lessonId)) return false
   await ensureDb()
   const doc = await getCollection('classes')?.findOne(
     { id: classId, status: 'Published' },
-    { projection: { previewVideo: 1, lessons: 1 } },
+    { projection: { video: 1, bunnyVideoId: 1, previewVideo: 1, previewSeconds: 1, previewLength: 1, lessons: 1 } },
   )
   if (!doc) return false
   if (lessonId === '__preview__') {
-    return Boolean(doc.previewVideo?.bunnyVideoId || (doc.lessons || []).some((l) => l.preview))
+    return Boolean(
+      doc.previewVideo?.bunnyVideoId ||
+        previewSecondsFor(doc) > 0 ||
+        (doc.lessons || []).some((l) => l.preview),
+    )
   }
   const lesson = (doc.lessons || []).find((l) => l.id === lessonId || l.id === `${classId}-${lessonId}`)
   return lesson?.preview === true
 }
 
-export async function handleGetStreamUrl(rawBody, { isAdmin = false } = {}) {
+export async function handleGetStreamUrl(rawBody, { isAdmin = false, buyerEmail = '' } = {}) {
   const body = sanitizePayload(rawBody || {})
   const classId = String(body.classId || '').trim()
   const lessonId = String(body.lessonId || '').trim()
@@ -285,8 +319,19 @@ export async function handleGetStreamUrl(rawBody, { isAdmin = false } = {}) {
     if (order && order.status !== 'Paid') tokenCheck = { valid: false }
   }
 
+  // A logged-in buyer who paid under this email opens the class even on a new device without localStorage tokens
+  if (!isAdmin && !tokenCheck.valid && buyerEmail) {
+    await ensureDb()
+    const sessionOrder = await getCollection('orders')?.findOne({
+      email: String(buyerEmail).trim().toLowerCase(),
+      status: 'Paid',
+      classIds: classId,
+    })
+    dbVerified = Boolean(sessionOrder)
+  }
+
   // A buyer without a token (older purchase) is checked against a real, paid Razorpay order
-  if (!isAdmin && !tokenCheck.valid && body.orderId && body.email) {
+  if (!isAdmin && !tokenCheck.valid && !dbVerified && body.orderId && body.email) {
     await ensureDb()
     const match = await getCollection('orders')?.findOne({
       id: String(body.orderId).trim(),
@@ -299,7 +344,7 @@ export async function handleGetStreamUrl(rawBody, { isAdmin = false } = {}) {
     dbVerified = Boolean(match)
   }
 
-  // A lesson Kirti marked "free preview", in a class that is on sale, plays for anyone
+  // A lesson or timed preview Kirti enabled, in a published class, plays in preview mode for anyone
   let previewOnly = false
   if (!isAdmin && !tokenCheck.valid && !dbVerified && lessonId) {
     previewOnly = await isFreePreviewLesson(classId, lessonId)
@@ -310,19 +355,30 @@ export async function handleGetStreamUrl(rawBody, { isAdmin = false } = {}) {
   }
 
   await ensureDb()
+  let previewSeconds = 0
+  if (lessonId === '__preview__' || previewOnly) {
+    const doc = await getCollection('classes')?.findOne(
+      { id: classId },
+      { projection: { previewSeconds: 1, previewLength: 1, previewVideo: 1, lessons: 1 } },
+    )
+    previewSeconds = previewSecondsFor(doc)
+  }
+
   const bunny = getBunnyConfig()
   const videoId = await resolveBunnyVideoId({ classId, lessonId })
 
   if (!bunny.playbackConfigured || !videoId) {
-    return { ok: true, provider: 'unconfigured', streamUrl: null, hlsUrl: null }
+    return { ok: true, provider: 'unconfigured', streamUrl: null, hlsUrl: null, previewSeconds }
   }
 
+  const ttlSeconds = previewOnly && previewSeconds > 0 ? Math.max(300, previewSeconds + 180) : 14400
   return {
     ok: true,
     provider: 'bunny',
     tokenAuthenticated: bunny.tokenAuthEnabled,
-    streamUrl: signBunnyEmbedUrl(videoId, { ttlSeconds: 14400, autoplay: true }),
-    hlsUrl: signBunnyHlsUrl(videoId, { ttlSeconds: 14400 }),
+    streamUrl: signBunnyEmbedUrl(videoId, { ttlSeconds, autoplay: true }),
+    hlsUrl: signBunnyHlsUrl(videoId, { ttlSeconds }),
+    previewSeconds: previewOnly || lessonId === '__preview__' ? previewSeconds : 0,
   }
 }
 

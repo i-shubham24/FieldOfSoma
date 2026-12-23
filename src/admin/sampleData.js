@@ -1,7 +1,7 @@
 import { about } from '../content/about.js'
 import { articles as siteArticles } from '../content/articles.js'
 import { calendar } from '../content/calendar.js'
-import { classes } from '../content/classes.js'
+import { sampleClassItems } from '../content/classes.js'
 import { voices } from '../content/home.js'
 import { images } from '../content/images.js'
 import { site } from '../content/site.js'
@@ -147,7 +147,7 @@ const messages = [
   },
 ].map((message) => ({ ...message, note: '' }))
 
-const classTitle = (id) => classes.items.find((item) => item.id === id)?.title ?? id
+const classTitle = (id) => sampleClassItems.find((item) => item.id === id)?.title ?? id
 
 const orders = [
   { id: 'SOMA-MVK2A1', date: '24 Oct, 9:58 am', name: 'Ananya Sharma', email: 'ananya.s@example.com', items: [['neck-shoulder-freedom', 600]], promo: 'WELCOME10', discount: 60, method: 'UPI', status: 'Paid', payId: 'pay_PzT4mQ2c8LxV1a' },
@@ -241,7 +241,7 @@ const formatTimestamp = (totalSeconds) => {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
 }
 
-const adminClasses = classes.items.map((item) => {
+const adminClasses = sampleClassItems.map((item) => {
   const stats = CLASS_STATS[item.id] ?? { status: 'Draft', sold: 0, hasVideo: false }
   let cursor = 0
   const timeline = (item.curriculum ?? []).map((entry, idx) => {
@@ -273,7 +273,8 @@ const adminClasses = classes.items.map((item) => {
     // One main recording per class; chapters are listed in the timeline below.
     video: stats.hasVideo ? { id: `sample-${item.id}`, sample: true, name: `${item.id}.mp4`, duration: cursor || 2400 } : null,
     previewVideo: null,
-    previewLength: item.curriculum?.[0]?.duration || '',
+    previewSeconds: stats.hasVideo ? 60 : 0,
+    previewLength: stats.hasVideo ? '1 min' : '',
     timeline,
     lessons: [],
     seoTitle: `${item.title}: Recorded ${item.practiceName} Class`,

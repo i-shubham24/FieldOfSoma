@@ -10,24 +10,8 @@ import { overlayClasses } from './overlay.js'
 // class streams are stored privately on Bunny.net Stream and issued via signed expiring tokens
 // from `/api/videos/stream-url` only after server-verified Razorpay checkout.
 
-export const classes = {
-  intro: {
-    label: 'Recorded Classes',
-    headline: [{ text: 'Practise at home,' }, { text: 'in your own time', italic: true }],
-    lede: 'Guided classes you can return to as often as you like. Each one is complete in itself: a mat, a quiet floor and the length of the recording are all you need.',
-  },
-
-  filters: [
-    { id: 'all', label: 'All classes' },
-    { id: 'somatics', label: 'Somatic Movement Therapy' },
-    { id: 'tai-chi', label: 'Tai Chi' },
-    { id: 'creative-movement', label: 'Creative Movement' },
-  ],
-
-  placeholder: true,
-  note: 'Demo catalogue: class titles, prices and ratings are samples until Kirti publishes her own classes.',
-
-  items: [
+// Sample items retained only for local admin preview (src/admin/sampleData.js); never shown on the public site.
+export const sampleClassItems = [
     {
       id: 'neck-shoulder-freedom',
       practice: 'somatics',
@@ -414,7 +398,26 @@ export const classes = {
         },
       ],
     },
+]
+
+export const classes = {
+  intro: {
+    label: 'Recorded Classes',
+    headline: [{ text: 'Practise at home,' }, { text: 'in your own time', italic: true }],
+    lede: 'Guided classes you can return to as often as you like. Each one is complete in itself: a mat, a quiet floor and the length of the recording are all you need.',
+  },
+
+  filters: [
+    { id: 'all', label: 'All classes' },
+    { id: 'somatics', label: 'Somatic Movement Therapy' },
+    { id: 'tai-chi', label: 'Tai Chi' },
+    { id: 'creative-movement', label: 'Creative Movement' },
   ],
+
+  placeholder: false,
+  note: '',
+
+  items: [],
 
   courses: {
     heading: 'Short courses are on the way',
@@ -423,5 +426,5 @@ export const classes = {
   },
 }
 
-// What Kirti published in the admin replaces the demo (see overlay.js)
+// What Kirti published in the admin fills classes.items (see overlay.js)
 overlayClasses(classes)

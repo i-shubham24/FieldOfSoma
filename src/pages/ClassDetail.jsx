@@ -10,6 +10,7 @@ import Reveal from '../components/motion/Reveal'
 import RevealLines from '../components/motion/RevealLines'
 import DraftNote from '../components/ui/DraftNote'
 import { classes } from '../content/classes'
+import { useLiveClasses } from '../content/overlay'
 import { images } from '../content/images'
 import { priceValue, useCart } from '../lib/cart'
 import { PAGE_TOP } from '../lib/layout'
@@ -158,11 +159,12 @@ function BuyBox({ course, owned, onPreview, onPlay }) {
 }
 
 export default function ClassDetail() {
+  useLiveClasses(classes)
   const { id } = useParams()
   const course = classes.items.find((item) => item.id === id)
   const { isPurchased } = usePurchasedClasses()
-  const timeline = timelineFor(course)
-  const hasChapters = course.timeline?.length > 0 || course.curriculum?.length > 0
+  const timeline = course ? timelineFor(course) : []
+  const hasChapters = Boolean(course?.timeline?.length || course?.curriculum?.length)
   const partCountLabel = hasChapters ? `${timeline.length} moments` : ''
   const [showPreview, setShowPreview] = useState(false)
   const [showFull, setShowFull] = useState(false)

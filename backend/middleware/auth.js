@@ -9,7 +9,9 @@ import crypto from 'node:crypto'
 import { ensureDb, getCollection } from '../config/db.js'
 
 export const SESSION_COOKIE = 'soma_admin'
+export const BUYER_COOKIE = 'soma_buyer'
 const SESSION_HOURS = 12
+const BUYER_SESSION_DAYS = 30
 
 export const isProduction = () => process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL)
 
@@ -65,12 +67,12 @@ export function readCookie(request, name) {
   return ''
 }
 
-function sessionCookie(value, maxAgeSeconds) {
+function buildCookie(name, value, maxAgeSeconds, sameSite = 'Strict') {
   return [
-    `${SESSION_COOKIE}=${encodeURIComponent(value)}`,
+    `${name}=${encodeURIComponent(value)}`,
     'Path=/api',
     'HttpOnly',
-    'SameSite=Strict',
+    `SameSite=${sameSite}`,
     `Max-Age=${maxAgeSeconds}`,
     ...(isProduction() ? ['Secure'] : []),
   ].join('; ')
@@ -80,53 +82,127 @@ function sessionCookie(value, maxAgeSeconds) {
 
 // Used only when the database is offline during local development
 const memorySessions = new Map()
+const memoryBuyerSessions = new Map()
 
-export async function createAdminSession(reply, email) {
+async function persistSession({ collection, memory, cookieName, maxAgeSeconds, sameSite = 'Strict', fields }, reply) {
   const token = crypto.randomBytes(32).toString('base64url')
   const now = Date.now()
   const session = {
     _id: sha256(token),
-    email,
+    ...fields,
     createdAt: new Date(now),
-    expiresAt: new Date(now + SESSION_HOURS * 3600 * 1000),
+    expiresAt: new Date(now + maxAgeSeconds * 1000),
   }
   await ensureDb()
-  const col = getCollection('admin_sessions')
+  const col = getCollection(collection)
   if (col) {
     await col.insertOne(session)
   } else if (!isProduction()) {
-    memorySessions.set(session._id, session)
+    memory.set(session._id, session)
   } else {
     throw new Error('Sessions need the database, and it is offline.')
   }
-  reply.header('Set-Cookie', sessionCookie(token, SESSION_HOURS * 3600))
+  reply.header('Set-Cookie', buildCookie(cookieName, token, maxAgeSeconds, sameSite))
   return session
 }
 
-export async function getAdminSession(request) {
-  if (request.adminSession !== undefined) return request.adminSession
-  const token = readCookie(request, SESSION_COOKIE)
+async function readSession({ request, cacheKey, cookieName, collection, memory }) {
+  if (request[cacheKey] !== undefined) return request[cacheKey]
+  const token = readCookie(request, cookieName)
   let session = null
   if (token && token.length >= 32) {
     const id = sha256(token)
     await ensureDb()
-    const col = getCollection('admin_sessions')
-    session = col ? await col.findOne({ _id: id }) : memorySessions.get(id) || null
+    const col = getCollection(collection)
+    session = col ? await col.findOne({ _id: id }) : memory.get(id) || null
     if (session && new Date(session.expiresAt).getTime() < Date.now()) session = null
   }
-  request.adminSession = session
+  request[cacheKey] = session
   return session
 }
 
-export async function destroyAdminSession(request, reply) {
-  const token = readCookie(request, SESSION_COOKIE)
+async function clearSession({ request, reply, cookieName, collection, memory, sameSite = 'Strict' }) {
+  const token = readCookie(request, cookieName)
   if (token) {
     const id = sha256(token)
-    memorySessions.delete(id)
+    memory.delete(id)
     await ensureDb()
-    await getCollection('admin_sessions')?.deleteOne({ _id: id })
+    await getCollection(collection)?.deleteOne({ _id: id })
   }
-  reply.header('Set-Cookie', sessionCookie('', 0))
+  reply.header('Set-Cookie', buildCookie(cookieName, '', 0, sameSite))
+}
+
+export async function createAdminSession(reply, email) {
+  return persistSession(
+    {
+      collection: 'admin_sessions',
+      memory: memorySessions,
+      cookieName: SESSION_COOKIE,
+      maxAgeSeconds: SESSION_HOURS * 3600,
+      sameSite: 'Strict',
+      fields: { email },
+    },
+    reply,
+  )
+}
+
+export async function getAdminSession(request) {
+  return readSession({
+    request,
+    cacheKey: 'adminSession',
+    cookieName: SESSION_COOKIE,
+    collection: 'admin_sessions',
+    memory: memorySessions,
+  })
+}
+
+export async function destroyAdminSession(request, reply) {
+  return clearSession({
+    request,
+    reply,
+    cookieName: SESSION_COOKIE,
+    collection: 'admin_sessions',
+    memory: memorySessions,
+    sameSite: 'Strict',
+  })
+}
+
+export async function createBuyerSession(reply, { email, name = '' }) {
+  return persistSession(
+    {
+      collection: 'buyer_sessions',
+      memory: memoryBuyerSessions,
+      cookieName: BUYER_COOKIE,
+      maxAgeSeconds: BUYER_SESSION_DAYS * 24 * 3600,
+      sameSite: 'Lax',
+      fields: {
+        email: String(email || '').trim().toLowerCase(),
+        name: String(name || '').trim().slice(0, 100),
+      },
+    },
+    reply,
+  )
+}
+
+export async function getBuyerSession(request) {
+  return readSession({
+    request,
+    cacheKey: 'buyerSession',
+    cookieName: BUYER_COOKIE,
+    collection: 'buyer_sessions',
+    memory: memoryBuyerSessions,
+  })
+}
+
+export async function destroyBuyerSession(request, reply) {
+  return clearSession({
+    request,
+    reply,
+    cookieName: BUYER_COOKIE,
+    collection: 'buyer_sessions',
+    memory: memoryBuyerSessions,
+    sameSite: 'Lax',
+  })
 }
 
 /**

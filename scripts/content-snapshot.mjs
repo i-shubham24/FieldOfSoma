@@ -8,6 +8,7 @@
 import { writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { closeDatabase, connectToDatabase, getCollection, isDbConnected } from '../backend/config/db.js'
+import { hasPublishedBunnyVideo, toPublicClassDoc } from '../backend/services/records.js'
 import { DEFAULT_POLICIES } from '../src/admin/sampleData.js'
 
 const target = fileURLToPath(new URL('../src/content/live.js', import.meta.url))
@@ -36,12 +37,7 @@ const sameText = (a, b) => String(a || '').replace(/\s+/g, ' ').trim() === Strin
 
 const settingsDoc = (await getCollection('settings').findOne({ _id: 'singleton' })) || {}
 
-const classes = (await all('classes', { status: 'Published' })).map(({ sold: _s, revenue: _r, video: _v, previewVideo, lessons = [], ...c }) => ({
-  ...c,
-  hasPreview: Boolean(previewVideo || lessons.some((l) => l.preview)),
-  // Video file details stay on the server
-  lessons: lessons.map(({ video: _video, ...lesson }) => lesson),
-}))
+const classes = (await all('classes', { status: 'Published' })).filter(hasPublishedBunnyVideo).map(toPublicClassDoc)
 const writing = await all('writing', { status: 'Published' }, { date: -1 })
 // A student's words appear only with their permission (the built-in demo excepted)
 const testimonials = (await all('testimonials')).filter((t) => t.sample !== false || t.permission)
@@ -56,7 +52,7 @@ const policies = Object.fromEntries(
 
 const live = {
   builtAt: new Date().toISOString(),
-  classes: classes.length ? classes : null,
+  classes,
   writing: writing.length ? writing : null,
   testimonials: testimonials.length ? testimonials : null,
   schedule: schedule.length ? schedule : null,
