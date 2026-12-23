@@ -198,3 +198,61 @@ export async function createBunnyTusUpload({ title, collectionId = '', ttlSecond
     embedPreviewUrl: signBunnyEmbedUrl(videoId, { autoplay: false }),
   }
 }
+
+// Bunny Stream's numbers for where a video is in its processing
+const BUNNY_STATUS = { 0: 'created', 1: 'uploaded', 2: 'processing', 3: 'transcoding', 4: 'ready', 5: 'error', 6: 'failed' }
+
+/**
+ * Lists the videos already in the Stream library, newest first, so the admin can link one
+ * that was uploaded in Bunny's own dashboard to a lesson. The API key stays on the server.
+ */
+export async function listBunnyVideos({ search = '', page = 1 } = {}) {
+  const { libraryId, apiKey, cdnHostname, uploadConfigured } = getBunnyConfig()
+  if (!uploadConfigured) {
+    return { ok: false, configured: false, status: 503, error: 'Bunny Stream is not set up yet.' }
+  }
+
+  const query = new URLSearchParams({
+    page: String(Math.max(1, Math.min(1000, Number(page) || 1))),
+    itemsPerPage: '50',
+    orderBy: 'date',
+  })
+  const term = String(search || '').trim().slice(0, 100)
+  if (term) query.set('search', term)
+
+  const res = await fetch(`https://video.bunnycdn.com/library/${encodeURIComponent(libraryId)}/videos?${query}`, {
+    headers: { AccessKey: apiKey, Accept: 'application/json' },
+  }).catch(() => null)
+  const body = res ? await res.json().catch(() => ({})) : {}
+  if (!res?.ok || !Array.isArray(body?.items)) {
+    return { ok: false, configured: true, status: 502, error: 'Bunny did not send the video list. Please try again.' }
+  }
+
+  const videos = body.items
+    .filter((item) => item?.guid && SAFE_ID_PATTERN.test(String(item.guid)))
+    .map((item) => ({
+      videoId: String(item.guid),
+      title: String(item.title || 'Untitled video').slice(0, 180),
+      duration: Number(item.length) || 0,
+      width: Number(item.width) || 0,
+      height: Number(item.height) || 0,
+      size: Number(item.storageSize) || 0,
+      uploadedAt: item.dateUploaded || '',
+      status: BUNNY_STATUS[item.status] || 'processing',
+      thumbnailUrl:
+        cdnHostname && item.thumbnailFileName
+          ? `https://${cdnHostname}/${encodeURIComponent(item.guid)}/${encodeURIComponent(item.thumbnailFileName)}`
+          : '',
+      embedPreviewUrl: signBunnyEmbedUrl(String(item.guid), { autoplay: false }),
+    }))
+
+  return {
+    ok: true,
+    configured: true,
+    libraryId,
+    videos,
+    total: Number(body.totalItems) || videos.length,
+    page: Number(body.currentPage) || 1,
+    perPage: Number(body.itemsPerPage) || 50,
+  }
+}

@@ -6,6 +6,7 @@
 import { ensureDb, getCollection, isDbConnected } from '../config/db.js'
 import { verifyTransporter } from '../mailer.js'
 import { isProduction, requireAdminAuth } from '../middleware/auth.js'
+import { listBunnyVideos } from '../services/bunny.js'
 import { getIntegrationStatus, handleCreateUploadUrl } from '../services/handlers.js'
 import { storePhoto } from '../services/photos.js'
 import { refundRazorpayPayment } from '../services/razorpay.js'
@@ -252,6 +253,15 @@ export default async function adminRoutes(fastify) {
   })
 
   fastify.get('/integrations/status', async () => getIntegrationStatus())
+
+  // Videos already in the Bunny library (for example uploaded in Bunny's own dashboard),
+  // so one can be linked to a lesson without uploading it again
+  fastify.get('/admin/videos/bunny', async (request, reply) => {
+    const result = await listBunnyVideos({ search: request.query?.search, page: request.query?.page })
+    const { status, ...payload } = result
+    if (status) reply.status(status)
+    return payload
+  })
 
   fastify.post('/videos/upload-url', async (request, reply) => {
     const result = await handleCreateUploadUrl(request.body)

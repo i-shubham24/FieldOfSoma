@@ -4,6 +4,8 @@ import { FilmSlateIcon } from '@phosphor-icons/react/dist/csr/FilmSlate'
 import { PlayIcon } from '@phosphor-icons/react/dist/csr/Play'
 import { TrashIcon } from '@phosphor-icons/react/dist/csr/Trash'
 import { UploadSimpleIcon } from '@phosphor-icons/react/dist/csr/UploadSimple'
+import { CloudArrowDownIcon } from '@phosphor-icons/react/dist/csr/CloudArrowDown'
+import BunnyVideoPicker from './BunnyVideoPicker'
 import { checkVideo, uploadVideo, useMediaFile, useMediaUrl } from './media'
 import { button, Modal, ProgressBar } from './ui'
 import { formatBytes, formatDuration } from './util'
@@ -45,9 +47,11 @@ function Player({ video, onClose }) {
 }
 
 function Thumb({ video }) {
-  const poster = useMediaUrl(video.hasPoster ? `${video.id}:poster` : null)
+  const stored = useMediaUrl(video.hasPoster ? `${video.id}:poster` : null)
+  const [broken, setBroken] = useState(false)
+  const poster = stored || (!broken && video.thumbnailUrl) || null
   return poster ? (
-    <img src={poster} alt="" className="h-12 w-20 shrink-0 rounded-[2px] bg-soma-ink object-cover" />
+    <img src={poster} alt="" onError={() => setBroken(true)} className="h-12 w-20 shrink-0 rounded-[2px] bg-soma-ink object-cover" />
   ) : (
     <span aria-hidden="true" className="flex h-12 w-20 shrink-0 items-center justify-center rounded-[2px] bg-[#E6DED1] text-soma-clay-deep">
       <FilmSlateIcon size={20} weight="light" />
@@ -63,6 +67,19 @@ export default function LessonVideo({ video, lessonName, onChange, onBusy, start
   const [error, setError] = useState('')
   const [dragging, setDragging] = useState(false)
   const [playing, setPlaying] = useState(false)
+  const [choosing, setChoosing] = useState(false)
+
+  const chooser = choosing ? (
+    <BunnyVideoPicker
+      lessonName={lessonName}
+      onClose={() => setChoosing(false)}
+      onPick={(record) => {
+        setChoosing(false)
+        setError('')
+        onChange(record)
+      }}
+    />
+  ) : null
 
   const start = async (file) => {
     if (!file) return
@@ -166,15 +183,22 @@ export default function LessonVideo({ video, lessonName, onChange, onBusy, start
           <span className="font-medium text-soma-ink">No video yet.</span> Drop a file here, or choose one. MP4, MOV or
           WebM, up to 5 GB.
         </p>
-        <button type="button" onClick={() => input.current?.click()} className={`${button.primary} min-h-9 shrink-0 px-3 text-[0.8125rem]`}>
-          <UploadSimpleIcon size={15} aria-hidden="true" />
-          Upload video
-        </button>
+        <div className="flex shrink-0 flex-wrap gap-1.5">
+          <button type="button" onClick={() => input.current?.click()} className={`${button.primary} min-h-9 px-3 text-[0.8125rem]`}>
+            <UploadSimpleIcon size={15} aria-hidden="true" />
+            Upload video
+          </button>
+          <button type="button" onClick={() => setChoosing(true)} className={small} aria-label={`Choose a video already in Bunny for ${lessonName}`}>
+            <CloudArrowDownIcon size={15} aria-hidden="true" />
+            From Bunny
+          </button>
+        </div>
         {error ? (
           <p role="alert" className="text-[0.8125rem] font-medium text-[#8E3519] sm:basis-full">
             {error}
           </p>
         ) : null}
+        {chooser}
       </div>
     )
   }
@@ -182,10 +206,10 @@ export default function LessonVideo({ video, lessonName, onChange, onBusy, start
   return (
     <div
       {...dropProps}
-      className={`flex flex-col gap-3 rounded-[2px] border p-2.5 sm:flex-row sm:items-center ${dragging ? 'border-soma-moss bg-[#E3E9DE]' : 'border-[#E4DCCF] bg-[#FFFDF8]'}`}
+      className={`flex flex-col gap-3 rounded-[2px] border p-2.5 sm:flex-row sm:flex-wrap sm:items-center ${dragging ? 'border-soma-moss bg-[#E3E9DE]' : 'border-[#E4DCCF] bg-[#FFFDF8]'}`}
     >
       {picker}
-      <div className="flex min-w-0 flex-1 items-center gap-3">
+      <div className="flex min-w-0 flex-1 items-center gap-3 sm:min-w-[16rem]">
         <Thumb video={video} />
         <div className="min-w-0">
           <p className="truncate text-[0.8125rem] font-medium">{video.name}</p>
@@ -205,6 +229,10 @@ export default function LessonVideo({ video, lessonName, onChange, onBusy, start
           <ArrowsClockwiseIcon size={14} aria-hidden="true" />
           Replace
         </button>
+        <button type="button" onClick={() => setChoosing(true)} className={small} aria-label={`Choose a video already in Bunny for ${lessonName}`}>
+          <CloudArrowDownIcon size={14} aria-hidden="true" />
+          From Bunny
+        </button>
         <button
           type="button"
           onClick={() => onChange(null)}
@@ -221,6 +249,7 @@ export default function LessonVideo({ video, lessonName, onChange, onBusy, start
         </p>
       ) : null}
       {playing ? <Player video={video} onClose={() => setPlaying(false)} /> : null}
+      {chooser}
     </div>
   )
 }
