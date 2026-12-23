@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { CaretRightIcon } from '@phosphor-icons/react/dist/csr/CaretRight'
 import { PlusIcon } from '@phosphor-icons/react/dist/csr/Plus'
 import { classSales, fieldNotesCount, monthStats, moneyChart } from '../stats'
-import { findPhoto, lessonsMissingVideo, useAdminData } from '../store'
+import { classHasVideo, findPhoto, useAdminData } from '../store'
 import useAdminTitle from '../useAdminTitle'
 import { AdminPhoto, button, panel, Segmented, StatCard, Tag } from '../ui'
 import { formatDate, formatTime, rupees, todayIso } from '../util'
@@ -66,7 +66,7 @@ export default function Dashboard() {
   const newMessages = data.messages.filter((m) => m.status === 'New')
   const sessionRequests = data.sessions.filter((s) => s.status === 'Requested').length
   const waitingReviews = data.reviews.filter((r) => r.status === 'Waiting').length
-  const needVideo = data.classes.filter((c) => c.lessons.length === 0 || lessonsMissingVideo(c) > 0)
+  const needVideo = data.classes.filter((c) => !classHasVideo(c))
   const best = classSales(data.classes, data.orders, { live })
     .filter((item) => !live || item.sold > 0)
     .sort((a, b) => b.sold - a.sold)
@@ -86,7 +86,7 @@ export default function Dashboard() {
       ? [
           {
             count: needVideo.length,
-            title: needVideo.length === 1 ? 'Class without all its videos' : 'Classes without all their videos',
+            title: needVideo.length === 1 ? 'Class without a video' : 'Classes without a video',
             detail: needVideo.length === 1 ? `${needVideo[0].title} stays a draft until then` : 'They stay drafts until then',
             to: needVideo.length === 1 ? `/admin/classes/${needVideo[0].id}` : '/admin/classes',
             tone: 'warn',

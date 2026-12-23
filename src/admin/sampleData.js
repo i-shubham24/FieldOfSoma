@@ -235,8 +235,25 @@ const seconds = (length) =>
     .map(Number)
     .reduce((total, part) => total * 60 + (part || 0), 0)
 
+const formatTimestamp = (totalSeconds) => {
+  const m = Math.floor(totalSeconds / 60)
+  const s = totalSeconds % 60
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
+}
+
 const adminClasses = classes.items.map((item) => {
   const stats = CLASS_STATS[item.id] ?? { status: 'Draft', sold: 0, hasVideo: false }
+  let cursor = 0
+  const timeline = (item.curriculum ?? []).map((entry, idx) => {
+    const timestamp = formatTimestamp(cursor)
+    cursor += seconds(entry.duration)
+    return {
+      id: `${item.id}-ch-${idx + 1}`,
+      timestamp,
+      title: entry.title,
+      description: entry.summary ?? '',
+    }
+  })
   return {
     id: item.id,
     title: item.title,
@@ -253,14 +270,12 @@ const adminClasses = classes.items.map((item) => {
     overview: item.overview ?? [],
     whatYouWillLearn: item.whatYouWillLearn ?? [],
     requirements: item.requirements ?? [],
-    lessons: (item.curriculum ?? []).map((lesson) => ({
-      id: `${item.id}-${lesson.id}`,
-      title: lesson.title,
-      length: lesson.duration,
-      preview: Boolean(lesson.previewable),
-      // Sample lessons count as having a video, but there is no file behind them to play.
-      video: stats.hasVideo ? { id: `sample-${item.id}-${lesson.id}`, sample: true, name: `${lesson.id}.mp4`, duration: seconds(lesson.duration) } : null,
-    })),
+    // One main recording per class; chapters are listed in the timeline below.
+    video: stats.hasVideo ? { id: `sample-${item.id}`, sample: true, name: `${item.id}.mp4`, duration: cursor || 2400 } : null,
+    previewVideo: null,
+    previewLength: item.curriculum?.[0]?.duration || '',
+    timeline,
+    lessons: [],
     seoTitle: `${item.title}: Recorded ${item.practiceName} Class`,
     seoDescription: item.subtitle ? `${item.subtitle} A recorded class with Kirti Verma.` : '',
   }

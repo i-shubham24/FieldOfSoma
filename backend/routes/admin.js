@@ -109,8 +109,11 @@ export default async function adminRoutes(fastify) {
     // Once Kirti saves a piece of site content it is hers, no longer the launch demo
     if (['classes', 'writing', 'testimonials', 'schedule'].includes(collection)) changes.sample = false
 
+    const createdAt = item.createdAt || changes.updatedAt
+    delete changes.createdAt
+
     // $set merges, so fields the admin does not know about (set by the server) are kept
-    await col.updateOne({ id: item.id }, { $set: changes, $setOnInsert: { createdAt: item.createdAt || changes.updatedAt } }, { upsert: true })
+    await col.updateOne({ id: item.id }, { $set: changes, $setOnInsert: { createdAt } }, { upsert: true })
     if (SITE_COLLECTIONS.has(collection)) await markSiteChanged()
     return { ok: true }
   })

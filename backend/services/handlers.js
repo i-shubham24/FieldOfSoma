@@ -251,12 +251,19 @@ export async function handlePaymentWebhook({ rawBodyString, parsedBody, signatur
 
 /* Video */
 
-// True only for a lesson marked as a free preview, in a published class, read from the database
+// True only for a published class's dedicated preview clip or a lesson marked preview
 export async function isFreePreviewLesson(classId, lessonId) {
   if (!/^[a-zA-Z0-9_-]{1,80}$/.test(classId) || !/^[a-zA-Z0-9_:-]{1,80}$/.test(lessonId)) return false
   await ensureDb()
-  const doc = await getCollection('classes')?.findOne({ id: classId, status: 'Published' }, { projection: { lessons: 1 } })
-  const lesson = (doc?.lessons || []).find((l) => l.id === lessonId || l.id === `${classId}-${lessonId}`)
+  const doc = await getCollection('classes')?.findOne(
+    { id: classId, status: 'Published' },
+    { projection: { previewVideo: 1, lessons: 1 } },
+  )
+  if (!doc) return false
+  if (lessonId === '__preview__') {
+    return Boolean(doc.previewVideo?.bunnyVideoId || (doc.lessons || []).some((l) => l.preview))
+  }
+  const lesson = (doc.lessons || []).find((l) => l.id === lessonId || l.id === `${classId}-${lessonId}`)
   return lesson?.preview === true
 }
 

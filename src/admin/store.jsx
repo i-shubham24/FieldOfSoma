@@ -85,7 +85,23 @@ function normalize(server) {
     withWhen({ ...m, kind: KINDS.includes(m.kind) ? m.kind : 'message', details: Array.isArray(m.details) ? m.details : [], status: m.status || 'New', note: m.note ?? '', received: m.received || '' }),
   )
   data.collaborations = data.collaborations.map(withWhen)
-  data.classes = data.classes.map((c) => ({ ...c, lessons: Array.isArray(c.lessons) ? c.lessons : [], overview: c.overview ?? [], whatYouWillLearn: c.whatYouWillLearn ?? [], requirements: c.requirements ?? [] }))
+  data.classes = data.classes.map((c) => {
+    const lessons = Array.isArray(c.lessons) ? c.lessons : []
+    const legacyVideo = lessons.find((l) => l.video)?.video ?? null
+    const video = c.video ?? legacyVideo
+    const legacyPreview = lessons.find((l) => l.preview && l.video && l.video.id !== video?.id)?.video ?? null
+    return {
+      ...c,
+      video,
+      previewVideo: c.previewVideo ?? legacyPreview,
+      previewLength: c.previewLength ?? '',
+      timeline: Array.isArray(c.timeline) ? c.timeline : [],
+      lessons,
+      overview: c.overview ?? [],
+      whatYouWillLearn: c.whatYouWillLearn ?? [],
+      requirements: c.requirements ?? [],
+    }
+  })
   data.sessions = data.sessions.map((s) => ({ ...s, note: s.note ?? '', preferred: s.preferred ?? '', requested: s.requested ?? '', format: s.format ?? '' }))
   // Server-made orders carry total/paymentId; the screens read amount/payId
   data.orders = data.orders.map((o) => ({ ...o, amount: o.amount ?? o.total ?? 0, payId: o.payId ?? o.paymentId ?? '', items: o.items ?? [], promo: o.promo ?? '', discount: o.discount ?? 0 }))
@@ -139,10 +155,14 @@ async function sendOp(op) {
   }
 }
 
-// Every saved file a record still points to: lesson videos and uploaded photos.
+// Every saved file a record still points to: class videos, previews, and uploaded photos.
 function usedFileIds(data) {
   const ids = []
-  data.classes.forEach((c) => (c.lessons || []).forEach((lesson) => lesson.video && !lesson.video.sample && ids.push(lesson.video.id)))
+  data.classes.forEach((c) => {
+    if (c.video && !c.video.sample) ids.push(c.video.id)
+    if (c.previewVideo && !c.previewVideo.sample) ids.push(c.previewVideo.id)
+    ;(c.lessons || []).forEach((lesson) => lesson.video && !lesson.video.sample && ids.push(lesson.video.id))
+  })
   data.photos.forEach((photo) => photo.mediaId && ids.push(photo.mediaId))
   return ids
 }
@@ -351,4 +371,5 @@ export const useOptionalAdminData = () => useContext(AdminData)
 export const findPhoto = (data, id) =>
   data.photos.find((p) => p.id === id) ?? SITE_PHOTOS.find((p) => p.id === id) ?? null
 export const classTitle = (data, id) => data.classes.find((c) => c.id === id)?.title ?? id
-export const lessonsMissingVideo = (c) => c.lessons.filter((lesson) => !lesson.video).length
+export const classHasVideo = (c) => Boolean(c?.video || (c?.lessons || []).some((lesson) => lesson.video))
+export const lessonsMissingVideo = (c) => (classHasVideo(c) ? 0 : 1)

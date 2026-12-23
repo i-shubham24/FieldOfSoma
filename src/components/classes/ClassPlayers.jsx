@@ -105,20 +105,19 @@ function Shell({ label, onClose, children, className = '' }) {
 const closeButton =
   'flex min-h-11 shrink-0 cursor-pointer items-center text-xs font-medium tracking-wider text-white/70 uppercase hover:text-white'
 
-// The free preview: the lesson that was clicked, else the first lesson marked as a preview.
-// Kirti's own classes stream it from Bunny (the server allows preview lessons for anyone);
-// the launch samples use their fixed preview link.
+// The free preview: dedicated preview clip ('__preview__'), legacy preview lesson, or static sample URL.
 export function VideoPreviewModal({ course, lesson, onClose }) {
   const first = lesson || course.curriculum?.find((l) => l.previewable) || course.curriculum?.[0]
+  const requestId = lesson?.id || (course.hasPreview ? '__preview__' : '') || (first?.previewable ? first.id : '')
   const [url, setUrl] = useState(course.previewUrl || '')
 
   useEffect(() => {
-    if (course.previewUrl || !first?.previewable) return undefined
+    if (course.previewUrl || !requestId) return undefined
     let cancelled = false
     fetch('/api/videos/stream-url', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ classId: course.id, lessonId: first.id }),
+      body: JSON.stringify({ classId: course.id, lessonId: requestId }),
     })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
@@ -128,7 +127,7 @@ export function VideoPreviewModal({ course, lesson, onClose }) {
     return () => {
       cancelled = true
     }
-  }, [course.id, course.previewUrl, first?.id, first?.previewable])
+  }, [course.id, course.previewUrl, requestId])
 
   return (
     <Shell label={`${course.title}, free preview`} onClose={onClose} className="bg-black">
@@ -149,19 +148,34 @@ export function VideoPreviewModal({ course, lesson, onClose }) {
         </div>
       </div>
 
-      {first ? (
+      {course.previewLength || first ? (
         <footer className="border-t border-white/10 px-5 py-4 text-sm text-white/70 sm:px-6">
-          {first.title}
+          {course.previewLength ? `Free preview (${course.previewLength})` : first?.title}
         </footer>
       ) : null}
     </Shell>
   )
 }
 
+function buildTimeline(course) {
+  if (course.timeline?.length) return course.timeline
+  let seconds = 0
+  return (course.curriculum ?? []).map((lesson) => {
+    const m = Math.floor(seconds / 60)
+    const s = seconds % 60
+    const timestamp = `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
+    const parsed = String(lesson.duration ?? '').split(':').map(Number).reduce((t, p) => t * 60 + (Number.isFinite(p) ? p : 0), 0)
+    seconds += parsed
+    return { id: lesson.id, timestamp, title: lesson.title, description: lesson.summary || '' }
+  })
+}
+
 export function FullVideoPlayerModal({ course, onClose }) {
   const lessons = course.curriculum ?? []
+  const timeline = buildTimeline(course)
+  const isLegacyMulti = !course.timeline?.length && lessons.length > 1
   const [active, setActive] = useState(0)
-  const current = lessons[active]
+  const current = isLegacyMulti ? lessons[active] : null
   const fallbackUrl = current?.videoUrl || course.videoUrl || ''
   const [streamUrl, setStreamUrl] = useState(fallbackUrl)
   const [loadingStream, setLoadingStream] = useState(true)
@@ -233,7 +247,7 @@ export function FullVideoPlayerModal({ course, onClose }) {
 
       <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
         <div className="grid items-start gap-8 lg:grid-cols-12">
-          <div className="space-y-4 lg:col-span-8">
+          <div className={timeline.length > 0 ? 'space-y-4 lg:col-span-8' : 'mx-auto w-full max-w-5xl space-y-4 lg:col-span-12'}>
             <div className="relative aspect-video w-full overflow-hidden border border-white/10 bg-black">
               {loadingStream ? (
                 <div className="flex h-full items-center justify-center text-sm font-light text-white/75">
@@ -253,32 +267,45 @@ export function FullVideoPlayerModal({ course, onClose }) {
                   <h3 className="font-display text-2xl text-white">{current.title}</h3>
                   <span className="shrink-0 text-xs text-white/60 tabular-nums">{current.duration}</span>
                 </div>
-                <p className="text-sm leading-relaxed font-light text-white/80">{current.summary}</p>
+                {current.summary ? <p className="text-sm leading-relaxed font-light text-white/80">{current.summary}</p> : null}
               </div>
             ) : null}
           </div>
 
-          {lessons.length > 0 ? (
+          {timeline.length > 0 ? (
             <div className="border border-white/10 bg-white/5 p-5 sm:p-6 lg:col-span-4">
               <h4 className="border-b border-white/10 pb-3 font-display text-lg text-white">
-                In this class ({lessons.length} parts)
+                Class timeline
               </h4>
-              <div className="mt-4 divide-y divide-white/10">
-                {lessons.map((lesson, index) => (
-                  <button
-                    key={lesson.id || index}
-                    type="button"
-                    aria-current={active === index ? 'true' : undefined}
-                    onClick={() => setActive(index)}
-                    className={`flex w-full cursor-pointer items-start justify-between gap-3 px-3 py-3.5 text-left transition-colors ${
-                      active === index ? 'bg-white/10 text-white' : 'text-white/70 hover:bg-white/5 hover:text-white'
-                    }`}
-                  >
-                    <span className="text-sm leading-snug">{lesson.title}</span>
-                    <span className="mt-0.5 shrink-0 text-xs text-white/60 tabular-nums">{lesson.duration}</span>
-                  </button>
+              <ol className="mt-4 divide-y divide-white/10">
+                {timeline.map((item, index) => (
+                  <li key={item.id || index} className="py-3 first:pt-1 last:pb-1">
+                    {isLegacyMulti ? (
+                      <button
+                        type="button"
+                        aria-current={active === index ? 'true' : undefined}
+                        onClick={() => setActive(index)}
+                        className={`flex w-full cursor-pointer items-start gap-3 px-2 py-1.5 text-left transition-colors ${
+                          active === index ? 'bg-white/10 text-white' : 'text-white/75 hover:bg-white/5 hover:text-white'
+                        }`}
+                      >
+                        <span className="mt-0.5 shrink-0 text-xs text-white/60 tabular-nums">{item.timestamp}</span>
+                        <span className="text-sm leading-snug">{item.title}</span>
+                      </button>
+                    ) : (
+                      <div className="flex items-start gap-3">
+                        <span className="mt-0.5 shrink-0 text-xs text-white/60 tabular-nums">{item.timestamp || '00:00'}</span>
+                        <div className="min-w-0 flex-1">
+                          <p className="text-sm leading-snug text-white">{item.title}</p>
+                          {item.description ? (
+                            <p className="mt-1 text-xs leading-relaxed font-light text-white/65">{item.description}</p>
+                          ) : null}
+                        </div>
+                      </div>
+                    )}
+                  </li>
                 ))}
-              </div>
+              </ol>
             </div>
           ) : null}
         </div>

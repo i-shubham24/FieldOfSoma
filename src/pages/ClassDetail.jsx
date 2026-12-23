@@ -24,6 +24,34 @@ const solid =
 const outline =
   'flex min-h-11 w-full cursor-pointer items-center justify-center border border-soma-sand text-center text-xs font-medium tracking-wider text-soma-ink uppercase transition-colors hover:border-soma-ink'
 
+function toTimestamp(totalSeconds) {
+  const m = Math.floor(totalSeconds / 60)
+  const s = totalSeconds % 60
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
+}
+
+function parseSeconds(length) {
+  return String(length ?? '')
+    .split(':')
+    .map(Number)
+    .reduce((total, part) => total * 60 + (Number.isFinite(part) ? part : 0), 0)
+}
+
+function timelineFor(course) {
+  if (course.timeline?.length) return course.timeline
+  let cursor = 0
+  return (course.curriculum || []).map((lesson) => {
+    const timestamp = toTimestamp(cursor)
+    cursor += parseSeconds(lesson.duration)
+    return {
+      id: lesson.id,
+      timestamp,
+      title: lesson.title,
+      description: lesson.summary || '',
+    }
+  })
+}
+
 function BuyBox({ course, owned, onPreview, onPlay }) {
   const cart = useCart()
   const navigate = useNavigate()
@@ -53,7 +81,7 @@ function BuyBox({ course, owned, onPreview, onPlay }) {
           </span>
         </span>
         <span className="absolute bottom-3 left-3 bg-soma-ink/80 px-2.5 py-1 text-[0.75rem] font-medium tracking-wider text-white uppercase">
-          {owned ? 'Play class' : 'Preview this class'}
+          {owned ? 'Play class' : course.previewLength ? `Preview (${course.previewLength})` : 'Preview this class'}
         </span>
       </button>
 
@@ -133,8 +161,10 @@ export default function ClassDetail() {
   const { id } = useParams()
   const course = classes.items.find((item) => item.id === id)
   const { isPurchased } = usePurchasedClasses()
+  const timeline = timelineFor(course)
+  const hasChapters = course.timeline?.length > 0 || course.curriculum?.length > 0
+  const partCountLabel = hasChapters ? `${timeline.length} moments` : ''
   const [showPreview, setShowPreview] = useState(false)
-  const [previewLesson, setPreviewLesson] = useState(null)
   const [showFull, setShowFull] = useState(false)
 
   useTitle({
@@ -200,7 +230,8 @@ export default function ClassDetail() {
                   ) : null}
                   {course.studentsCount ? <span>{course.studentsCount} students</span> : null}
                   <span>With Kirti Verma</span>
-                  <span>{course.duration}</span>
+                  {course.duration ? <span>{course.duration}</span> : null}
+                  {!owned && course.previewLength ? <span>Free preview: {course.previewLength}</span> : null}
                 </div>
                 {classes.placeholder ? <DraftNote className="mt-4">{classes.note}</DraftNote> : null}
 
@@ -218,20 +249,23 @@ export default function ClassDetail() {
                   </div>
                 ) : null}
 
-                {course.curriculum?.length ? (
+                {timeline.length ? (
                   <div className="mt-14">
                     <div className="flex items-baseline justify-between gap-4 border-b border-soma-sand pb-4">
-                      <h2 className="text-heading">The class</h2>
+                      <h2 className="text-heading">Class timeline</h2>
                       <span className="text-xs text-soma-clay-deep tabular-nums">
-                        {course.curriculum.length} parts, {course.duration}
+                        {[partCountLabel, course.duration].filter(Boolean).join(', ')}
                       </span>
                     </div>
                     <ol className="divide-y divide-soma-sand/70 border-b border-soma-sand/70">
-                      {course.curriculum.map((lesson) => (
-                        <li key={lesson.id} className="flex items-start justify-between gap-4 py-4">
-                          <div className="flex-1">
-                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                              <span className="text-sm font-medium">{lesson.title}</span>
+                      {timeline.map((item) => (
+                        <li key={item.id} className="grid grid-cols-[auto_1fr] items-baseline gap-x-5 gap-y-1 py-4">
+                          <span className="text-xs font-medium text-soma-moss tabular-nums">
+                            {item.timestamp || '00:00'}
+                          </span>
+                          <div>
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="text-sm font-medium text-soma-ink">{item.title}</span>
                               {owned ? (
                                 <button
                                   type="button"
@@ -240,22 +274,12 @@ export default function ClassDetail() {
                                 >
                                   Play
                                 </button>
-                              ) : lesson.previewable ? (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setPreviewLesson(lesson)
-                                    setShowPreview(true)
-                                  }}
-                                  className="min-h-8 cursor-pointer text-[0.75rem] font-semibold tracking-wider text-soma-moss uppercase hover:underline"
-                                >
-                                  Free preview
-                                </button>
                               ) : null}
                             </div>
-                            <p className="mt-1 text-xs font-light text-soma-clay-deep">{lesson.summary}</p>
+                            {item.description ? (
+                              <p className="mt-1 text-xs font-light text-soma-clay-deep">{item.description}</p>
+                            ) : null}
                           </div>
-                          <span className="mt-0.5 shrink-0 text-xs text-soma-clay-deep tabular-nums">{lesson.duration}</span>
                         </li>
                       ))}
                     </ol>
@@ -310,10 +334,7 @@ export default function ClassDetail() {
                 <BuyBox
                   course={course}
                   owned={owned}
-                  onPreview={() => {
-                    setPreviewLesson(null)
-                    setShowPreview(true)
-                  }}
+                  onPreview={() => setShowPreview(true)}
                   onPlay={() => setShowFull(true)}
                 />
               </div>
@@ -323,7 +344,7 @@ export default function ClassDetail() {
       </section>
 
       <AnimatePresence>
-        {showPreview ? <VideoPreviewModal course={course} lesson={previewLesson} onClose={() => setShowPreview(false)} /> : null}
+        {showPreview ? <VideoPreviewModal course={course} onClose={() => setShowPreview(false)} /> : null}
       </AnimatePresence>
       <AnimatePresence>
         {showFull ? <FullVideoPlayerModal course={course} onClose={() => setShowFull(false)} /> : null}

@@ -12,8 +12,12 @@ export default async function contentRoutes(fastify) {
     await ensureDb()
     cacheFor(reply, 60)
     const items = (await getCollection('classes')?.find({ status: 'Published' }, { projection: { _id: 0, sold: 0, revenue: 0 } }).toArray()) || []
-    // Lesson video details stay private: a buyer gets them through /api/videos/stream-url
-    return items.map((c) => ({ ...c, lessons: (c.lessons || []).map(({ video: _video, ...lesson }) => lesson) }))
+    // Video file details stay private: a buyer gets them through /api/videos/stream-url
+    return items.map(({ video: _v, previewVideo, lessons = [], ...c }) => ({
+      ...c,
+      hasPreview: Boolean(previewVideo || lessons.some((l) => l.preview)),
+      lessons: lessons.map(({ video: _video, ...lesson }) => lesson),
+    }))
   })
 
   fastify.get('/writing', async (request, reply) => {

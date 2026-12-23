@@ -64,6 +64,18 @@ export async function resolveBunnyVideoId({ classId, lessonId }) {
     if (col) {
       const doc = await col.findOne({ id: safeClass })
       if (doc) {
+        if (safeLesson === '__preview__') {
+          const previewGuid = doc.previewVideo?.bunnyVideoId
+          if (previewGuid && SAFE_ID_PATTERN.test(String(previewGuid))) {
+            return String(previewGuid)
+          }
+          const legacyPreview = Array.isArray(doc.lessons) ? doc.lessons.find((l) => l.preview) : null
+          const legacyGuid = legacyPreview?.bunnyVideoId || legacyPreview?.video?.bunnyVideoId
+          if (legacyGuid && SAFE_ID_PATTERN.test(String(legacyGuid))) {
+            return String(legacyGuid)
+          }
+          return null
+        }
         if (safeLesson && Array.isArray(doc.lessons)) {
           // The site names lessons "lesson-1"; the admin names them "<class>-lesson-1"
           const lesson = doc.lessons.find((l) => l.id === safeLesson || l.id === `${safeClass}-${safeLesson}`)
@@ -72,9 +84,14 @@ export async function resolveBunnyVideoId({ classId, lessonId }) {
             return String(lessonGuid)
           }
         }
-        const classGuid = doc.bunnyVideoId
-        if (classGuid && SAFE_ID_PATTERN.test(String(classGuid))) {
-          return String(classGuid)
+        const mainGuid = doc.video?.bunnyVideoId || doc.bunnyVideoId
+        if (mainGuid && SAFE_ID_PATTERN.test(String(mainGuid))) {
+          return String(mainGuid)
+        }
+        const firstLessonVideo = Array.isArray(doc.lessons) ? doc.lessons.find((l) => l.bunnyVideoId || l.video?.bunnyVideoId) : null
+        const fallbackGuid = firstLessonVideo?.bunnyVideoId || firstLessonVideo?.video?.bunnyVideoId
+        if (fallbackGuid && SAFE_ID_PATTERN.test(String(fallbackGuid))) {
+          return String(fallbackGuid)
         }
       }
     }

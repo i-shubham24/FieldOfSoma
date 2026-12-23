@@ -127,7 +127,11 @@ describe('with the database', () => {
     // The admin saves an unrelated change
     const put = await asAdmin('PUT', '/api/admin/records/promos/P1', { body: { id: 'P1', code: 'HELLO', percent: 10 } })
     assert.equal(put.statusCode, 200)
+    // Saving a fetched record back with its existing createdAt must not hit a MongoDB $set/$setOnInsert conflict
     const data = JSON.parse((await asAdmin('GET', '/api/admin/data')).body).data
+    const savedPromo = data.promos.find((p) => p.id === 'P1')
+    const putAgain = await asAdmin('PUT', '/api/admin/records/promos/P1', { body: { ...savedPromo, percent: 15 } })
+    assert.equal(putAgain.statusCode, 200)
     assert.ok(data.messages.some((m) => m.email === 'visitor@example.com'), 'the visitor message is still there')
     assert.ok(data.promos.some((p) => p.id === 'P1'))
   })
@@ -182,7 +186,9 @@ describe('with the database', () => {
     const classes = db.getCollection('classes')
     await classes.insertMany([
       { id: 'preview-test', status: 'Published', lessons: [{ id: 'lp1', preview: true }, { id: 'lp2', preview: false }] },
-      { id: 'draft-test', status: 'Draft', lessons: [{ id: 'ld1', preview: true }] },
+      { id: 'single-test', status: 'Published', video: { bunnyVideoId: 'paid-guid' }, previewVideo: { bunnyVideoId: 'preview-guid' } },
+      { id: 'single-no-preview', status: 'Published', video: { bunnyVideoId: 'paid-guid-2' }, previewVideo: null },
+      { id: 'draft-test', status: 'Draft', lessons: [{ id: 'ld1', preview: true }], previewVideo: { bunnyVideoId: 'draft-preview' } },
     ])
     const stream = (classId, lessonId) =>
       call('POST', '/api/videos/stream-url', { body: { classId, lessonId }, ip: '10.0.6.1' })
@@ -191,7 +197,11 @@ describe('with the database', () => {
     assert.equal((await stream('preview-test', 'lp2')).statusCode, 401, 'paid lesson stays locked')
     assert.equal((await stream('preview-test', '')).statusCode, 401, 'no lesson named: locked')
     assert.equal((await stream('draft-test', 'ld1')).statusCode, 401, 'draft class stays locked')
+    assert.equal((await stream('draft-test', '__preview__')).statusCode, 401, 'draft single-video preview stays locked')
     assert.equal((await stream('preview-test', 'nope')).statusCode, 401, 'unknown lesson stays locked')
+    assert.equal((await stream('single-test', '__preview__')).statusCode, 200, 'single-video dedicated preview plays')
+    assert.equal((await stream('single-test', '')).statusCode, 401, 'single-video main video stays locked without purchase')
+    assert.equal((await stream('single-no-preview', '__preview__')).statusCode, 401, 'single video without preview clip stays locked')
   })
 
   test('a buyer code works once, and a wrong code is refused', { skip: !online && 'no database' }, async () => {

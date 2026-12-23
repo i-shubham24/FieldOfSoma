@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { ArrowDownIcon } from '@phosphor-icons/react/dist/csr/ArrowDown'
 import { ArrowLeftIcon } from '@phosphor-icons/react/dist/csr/ArrowLeft'
@@ -6,25 +6,42 @@ import { ArrowSquareOutIcon } from '@phosphor-icons/react/dist/csr/ArrowSquareOu
 import { ArrowUpIcon } from '@phosphor-icons/react/dist/csr/ArrowUp'
 import { CheckCircleIcon } from '@phosphor-icons/react/dist/csr/CheckCircle'
 import { CircleIcon } from '@phosphor-icons/react/dist/csr/Circle'
-import { FilmSlateIcon } from '@phosphor-icons/react/dist/csr/FilmSlate'
 import { PlusIcon } from '@phosphor-icons/react/dist/csr/Plus'
 import { TrashIcon } from '@phosphor-icons/react/dist/csr/Trash'
 import { classes as siteClasses } from '../../content/classes'
 import LessonVideo from '../LessonVideo'
-import { safeName } from '../media'
 import PhotoPicker from '../PhotoPicker'
 import SearchPreview from '../SearchPreview'
 import { PRACTICES } from '../sampleData'
 import { useAdminData } from '../store'
 import useAdminTitle from '../useAdminTitle'
-import { AutoTextarea, AdminSelect, button, field, label, Notice, panel, SampleNote, Tag, Toggle } from '../ui'
+import { AutoTextarea, AdminSelect, button, field, label, Notice, panel, SampleNote, Tag } from '../ui'
 import { formatDuration, newId, rupees, slugify } from '../util'
 import NotFound from './NotFound'
 
 const LEVELS = ['All levels', 'Beginners', 'Some experience']
 const ON_SITE = new Set(siteClasses.items.map((c) => c.id))
 
-const blankLesson = (title = '') => ({ id: newId('l'), title, length: '', preview: false, video: null })
+const blankChapter = () => ({ id: newId('ch'), timestamp: '', title: '', description: '' })
+
+const parseSecs = (length) =>
+  String(length ?? '')
+    .split(':')
+    .map(Number)
+    .reduce((total, part) => total * 60 + (Number.isFinite(part) ? part : 0), 0)
+
+function legacyLessonsToTimeline(lessons = []) {
+  let cursor = 0
+  return lessons
+    .filter((l) => l.title?.trim())
+    .map((l, idx) => {
+      const m = Math.floor(cursor / 60)
+      const s = cursor % 60
+      const timestamp = `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
+      cursor += parseSecs(l.length)
+      return { id: l.id || newId(`ch${idx}`), timestamp, title: l.title, description: l.summary ?? '' }
+    })
+}
 
 const BLANK = {
   title: '',
@@ -36,15 +53,30 @@ const BLANK = {
   originalValue: 0,
   status: 'Draft',
   imageId: null,
+  video: null,
+  previewVideo: null,
+  previewLength: '',
+  timeline: [],
   overview: [],
   whatYouWillLearn: [''],
   requirements: [],
-  lessons: [{ ...blankLesson(), preview: true }],
   seoTitle: '',
   seoDescription: '',
 }
 
 function toForm(source) {
+  const lessons = Array.isArray(source.lessons) ? source.lessons : []
+  const video = source.video ?? lessons.find((l) => l.video)?.video ?? null
+  const previewVideo =
+    source.previewVideo ?? lessons.find((l) => l.preview && l.video && l.video.id !== video?.id)?.video ?? null
+  const timeline = Array.isArray(source.timeline) && source.timeline.length
+    ? source.timeline.map((ch) => ({
+        id: ch.id || newId('ch'),
+        timestamp: ch.timestamp ?? '',
+        title: ch.title ?? '',
+        description: ch.description ?? '',
+      }))
+    : legacyLessonsToTimeline(lessons)
   return {
     title: source.title,
     subtitle: source.subtitle ?? '',
@@ -55,10 +87,13 @@ function toForm(source) {
     was: source.originalValue ? String(source.originalValue) : '',
     status: source.status,
     imageId: source.imageId ?? null,
+    video,
+    previewVideo,
+    previewLength: source.previewLength ?? (previewVideo?.duration ? formatDuration(previewVideo.duration) : ''),
+    timeline,
     about: (source.overview ?? []).join('\n\n'),
     learn: source.whatYouWillLearn?.length ? [...source.whatYouWillLearn] : [''],
     needs: (source.requirements ?? []).join('\n'),
-    lessons: source.lessons.map((lesson) => ({ ...lesson })),
     seoTitle: source.seoTitle ?? '',
     seoDescription: source.seoDescription ?? '',
   }
@@ -71,7 +106,8 @@ const lines = (text) =>
     .filter(Boolean)
 
 function fromForm(form) {
-  const totalSeconds = form.lessons.reduce((total, lesson) => total + (lesson.video?.duration || 0), 0)
+  const totalSeconds = form.video?.duration || 0
+  const previewSeconds = form.previewVideo?.duration || 0
   return {
     title: form.title.trim(),
     subtitle: form.subtitle.trim(),
@@ -82,13 +118,24 @@ function fromForm(form) {
     originalValue: Number(form.was) || 0,
     status: form.status,
     imageId: form.imageId,
+    video: form.video,
+    previewVideo: form.previewVideo,
+    previewLength: form.previewLength.trim() || (previewSeconds ? formatDuration(previewSeconds) : ''),
+    timeline: form.timeline
+      .map((ch) => ({
+        id: ch.id,
+        timestamp: ch.timestamp.trim(),
+        title: ch.title.trim(),
+        description: ch.description.trim(),
+      }))
+      .filter((ch) => ch.timestamp || ch.title || ch.description),
+    lessons: [],
     overview: form.about
       .split(/\n\s*\n/)
       .map((p) => p.trim())
       .filter(Boolean),
     whatYouWillLearn: form.learn.map((l) => l.trim()).filter(Boolean),
     requirements: lines(form.needs),
-    lessons: form.lessons.map(({ startWith: _unused, ...lesson }) => ({ ...lesson, title: lesson.title.trim() })),
     seoTitle: form.seoTitle.trim(),
     seoDescription: form.seoDescription.trim(),
   }
@@ -100,9 +147,7 @@ function readiness(form) {
     ['A title', Boolean(form.title.trim())],
     ['A price', Number(form.price) > 0],
     ['A cover photo', Boolean(form.imageId)],
-    ['At least one lesson', form.lessons.length > 0],
-    ['Every lesson has a title', form.lessons.every((l) => l.title.trim())],
-    ['Every lesson has a video', form.lessons.length > 0 && form.lessons.every((l) => l.video)],
+    ['A class video', Boolean(form.video)],
   ]
 }
 
@@ -145,7 +190,6 @@ function Editor({ id }) {
   const [notice, setNotice] = useState(location.state?.notice ?? null)
   const [busy, setBusy] = useState({})
   const [confirmDelete, setConfirmDelete] = useState(false)
-  const bulkInput = useRef(null)
 
   const dirty = JSON.stringify(fromForm(form)) !== JSON.stringify(fromForm(toForm(saved ?? BLANK)))
   const uploading = Object.values(busy).some(Boolean)
@@ -166,31 +210,22 @@ function Editor({ id }) {
     setNotice(null)
   }
   const set = (key) => (event) => update(key, event.target.value)
-  const updateLesson = (lessonId, changes) =>
-    update('lessons', (lessons) => lessons.map((lesson) => (lesson.id === lessonId ? { ...lesson, ...changes } : lesson)))
-  const moveLesson = (index, step) =>
-    update('lessons', (lessons) => {
-      const next = [...lessons]
+  const updateChapter = (chapterId, changes) =>
+    update('timeline', (items) => items.map((ch) => (ch.id === chapterId ? { ...ch, ...changes } : ch)))
+  const moveChapter = (index, step) =>
+    update('timeline', (items) => {
+      const next = [...items]
       const [item] = next.splice(index, 1)
       next.splice(index + step, 0, item)
       return next
     })
-
-  // One new lesson per video, named after the file, each starting its upload straight away
-  const addFromVideos = (files) => {
-    const created = [...files].map((file) => ({
-      ...blankLesson(safeName(file.name).replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim()),
-      startWith: file,
-    }))
-    if (created.length) update('lessons', (lessons) => [...lessons, ...created])
-  }
 
   const price = Number(form.price) || 0
   const was = Number(form.was) || 0
   const off = was > price && price > 0 ? Math.round((1 - price / was) * 100) : 0
   const checks = readiness(form)
   const ready = checks.every(([, ok]) => ok)
-  const videoSeconds = form.lessons.reduce((total, lesson) => total + (lesson.video?.duration || 0), 0)
+  const videoSeconds = form.video?.duration || 0
   const slug = isNew ? slugify(form.title || 'new-class', ['new', ...data.classes.map((c) => c.id)]) : id
 
   const save = (event) => {
@@ -324,117 +359,143 @@ function Editor({ id }) {
           </Section>
 
           <Section
-            title="Lessons"
-            hint={`Each lesson needs a video before the class can be published. Free previews can be watched by anyone.${
-              videoSeconds ? ` Videos so far: ${formatDuration(videoSeconds)} in total.` : ''
-            }`}
+            title="Class video"
+            hint="Upload one recording or choose it from your Bunny library. Students unlock this video once they buy the class."
           >
-            <ol className="flex flex-col gap-3">
-              {form.lessons.map((lesson, index) => {
-                const name = lesson.title || `lesson ${index + 1}`
-                return (
-                  <li key={lesson.id} className="flex flex-col gap-3 rounded-[2px] border border-[#EDE6DA] bg-soma-paper p-3.5">
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                      <span className="flex h-11 w-7 shrink-0 items-center text-[0.8125rem] font-semibold text-soma-clay-deep tabular-nums">{index + 1}</span>
-                      <label htmlFor={`lesson-title-${lesson.id}`} className="sr-only">
-                        Lesson {index + 1} title
-                      </label>
-                      <input
-                        id={`lesson-title-${lesson.id}`}
-                        value={lesson.title}
-                        onChange={(event) => updateLesson(lesson.id, { title: event.target.value })}
-                        placeholder="Lesson title"
-                        className={`${field} h-11 min-w-0 flex-[1_1_220px]`}
-                      />
-                      <div className="ml-auto flex shrink-0 items-center">
-                        <button type="button" disabled={index === 0} onClick={() => moveLesson(index, -1)} aria-label={`Move ${name} up`} className={iconButton}>
-                          <ArrowUpIcon size={16} aria-hidden="true" />
-                        </button>
-                        <button
-                          type="button"
-                          disabled={index === form.lessons.length - 1}
-                          onClick={() => moveLesson(index, 1)}
-                          aria-label={`Move ${name} down`}
-                          className={iconButton}
-                        >
-                          <ArrowDownIcon size={16} aria-hidden="true" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => update('lessons', (lessons) => lessons.filter((l) => l.id !== lesson.id))}
-                          aria-label={`Remove ${name}`}
-                          className={`${iconButton} hover:text-[#8E3519]`}
-                        >
-                          <TrashIcon size={16} aria-hidden="true" />
-                        </button>
-                      </div>
-                    </div>
-                    <div className="sm:pl-9">
-                      <LessonVideo
-                        video={lesson.video}
-                        lessonName={name}
-                        startWith={lesson.startWith}
-                        onBusy={(on) => setBusy((current) => ({ ...current, [lesson.id]: on }))}
-                        onChange={(video) =>
-                          updateLesson(lesson.id, {
-                            video,
-                            startWith: undefined,
-                            ...(video?.duration ? { length: formatDuration(video.duration) } : {}),
-                          })
-                        }
-                      />
-                    </div>
-                    <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-[0.8125rem] text-[#3D362F] sm:pl-9">
-                      <span className="flex items-center gap-2">
-                        <label htmlFor={`lesson-length-${lesson.id}`}>Length</label>
-                        <input
-                          id={`lesson-length-${lesson.id}`}
-                          value={lesson.length}
-                          onChange={(event) => updateLesson(lesson.id, { length: event.target.value })}
-                          placeholder="12:30"
-                          className={`${field} h-10 w-24`}
-                        />
-                      </span>
-                      <span className="flex items-center gap-2">
-                        <Toggle
-                          checked={lesson.preview}
-                          onChange={(on) => updateLesson(lesson.id, { preview: on })}
-                          label={`${name} is a free preview`}
-                        />
-                        Free preview, anyone can watch it
-                      </span>
-                    </div>
-                  </li>
-                )
-              })}
-            </ol>
-            <div className="flex flex-wrap gap-2.5">
-              <button type="button" onClick={() => update('lessons', (lessons) => [...lessons, blankLesson()])} className={button.outline}>
-                <PlusIcon size={15} aria-hidden="true" />
-                Add a lesson
-              </button>
+            <LessonVideo
+              video={form.video}
+              lessonName={form.title || 'this class'}
+              onBusy={(on) => setBusy((current) => ({ ...current, main: on }))}
+              onChange={(video) => {
+                setForm((current) => ({
+                  ...current,
+                  video,
+                  duration: current.duration || (video?.duration ? `${Math.max(1, Math.round(video.duration / 60))} min` : ''),
+                }))
+                setNotice(null)
+              }}
+            />
+          </Section>
+
+          <Section
+            title="Free preview (optional)"
+            hint="A short clip anyone can watch before buying. Leave empty if you only want buyers to watch."
+          >
+            <LessonVideo
+              video={form.previewVideo}
+              lessonName={`${form.title || 'this class'} preview`}
+              onBusy={(on) => setBusy((current) => ({ ...current, preview: on }))}
+              onChange={(previewVideo) => {
+                setForm((current) => ({
+                  ...current,
+                  previewVideo,
+                  previewLength:
+                    previewVideo?.duration && !current.previewLength ? formatDuration(previewVideo.duration) : current.previewLength,
+                }))
+                setNotice(null)
+              }}
+            />
+            <div className="flex flex-col gap-2 sm:max-w-[200px]">
+              <label htmlFor="class-preview-length" className={label}>
+                Preview length
+              </label>
               <input
-                ref={bulkInput}
-                type="file"
-                multiple
-                accept="video/mp4,video/quicktime,video/webm,video/x-m4v,.mp4,.mov,.m4v,.webm"
-                className="sr-only"
-                tabIndex={-1}
-                aria-hidden="true"
-                onChange={(event) => {
-                  addFromVideos(event.target.files)
-                  event.target.value = ''
-                }}
+                id="class-preview-length"
+                value={form.previewLength}
+                onChange={set('previewLength')}
+                placeholder={form.previewVideo?.duration ? formatDuration(form.previewVideo.duration) : '2:30'}
+                className={`${field} h-11`}
               />
-              <button type="button" onClick={() => bulkInput.current?.click()} className={button.outline}>
-                <FilmSlateIcon size={16} aria-hidden="true" />
-                Add lessons from videos
-              </button>
             </div>
-            <p className="text-[0.75rem] leading-relaxed text-soma-clay-deep">
-              Tip: choose several videos at once and each becomes a lesson, named after its file. Lengths fill in from the
-              videos.
-            </p>
+          </Section>
+
+          <Section
+            title="Timeline (optional)"
+            hint="Add timestamps and short descriptions so students can see what is covered and when (for example 00:00, 06:30)."
+          >
+            {form.timeline.length ? (
+              <ol className="flex flex-col gap-3">
+                {form.timeline.map((chapter, index) => {
+                  const name = chapter.title || `chapter ${index + 1}`
+                  return (
+                    <li key={chapter.id} className="flex flex-col gap-3 rounded-[2px] border border-[#EDE6DA] bg-soma-paper p-3.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <label htmlFor={`ch-time-${chapter.id}`} className="sr-only">
+                          Timestamp for chapter {index + 1}
+                        </label>
+                        <input
+                          id={`ch-time-${chapter.id}`}
+                          value={chapter.timestamp}
+                          onChange={(event) => updateChapter(chapter.id, { timestamp: event.target.value })}
+                          placeholder="00:00"
+                          className={`${field} h-11 w-24 shrink-0 tabular-nums`}
+                        />
+                        <label htmlFor={`ch-title-${chapter.id}`} className="sr-only">
+                          Title for chapter {index + 1}
+                        </label>
+                        <input
+                          id={`ch-title-${chapter.id}`}
+                          value={chapter.title}
+                          onChange={(event) => updateChapter(chapter.id, { title: event.target.value })}
+                          placeholder="Moment or section title"
+                          className={`${field} h-11 min-w-0 flex-[1_1_200px]`}
+                        />
+                        <div className="ml-auto flex shrink-0 items-center">
+                          <button
+                            type="button"
+                            disabled={index === 0}
+                            onClick={() => moveChapter(index, -1)}
+                            aria-label={`Move ${name} up`}
+                            className={iconButton}
+                          >
+                            <ArrowUpIcon size={16} aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={index === form.timeline.length - 1}
+                            onClick={() => moveChapter(index, 1)}
+                            aria-label={`Move ${name} down`}
+                            className={iconButton}
+                          >
+                            <ArrowDownIcon size={16} aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => update('timeline', (items) => items.filter((ch) => ch.id !== chapter.id))}
+                            aria-label={`Remove ${name}`}
+                            className={`${iconButton} hover:text-[#8E3519]`}
+                          >
+                            <TrashIcon size={16} aria-hidden="true" />
+                          </button>
+                        </div>
+                      </div>
+                      <div>
+                        <label htmlFor={`ch-desc-${chapter.id}`} className="sr-only">
+                          Description for chapter {index + 1}
+                        </label>
+                        <AutoTextarea
+                          id={`ch-desc-${chapter.id}`}
+                          minRows={2}
+                          value={chapter.description}
+                          onChange={(event) => updateChapter(chapter.id, { description: event.target.value })}
+                          placeholder="Short description of what happens here (optional)"
+                        />
+                      </div>
+                    </li>
+                  )
+                })}
+              </ol>
+            ) : (
+              <p className="text-[0.875rem] text-soma-clay-deep">No timeline entries yet.</p>
+            )}
+            <button
+              type="button"
+              onClick={() => update('timeline', (items) => [...items, blankChapter()])}
+              className={`${button.outline} self-start`}
+            >
+              <PlusIcon size={15} aria-hidden="true" />
+              Add timestamp
+            </button>
           </Section>
 
         </div>

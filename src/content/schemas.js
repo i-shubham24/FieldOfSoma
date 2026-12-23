@@ -502,7 +502,7 @@ ${WRAP}
   ${paras(c.overview)}
   ${c.whatYouWillLearn?.length ? `<h2>What you will learn</h2>${list(c.whatYouWillLearn)}` : ''}
   ${c.requirements?.length ? `<h2>What you need</h2>${list(c.requirements)}` : ''}
-  ${c.curriculum?.length ? `<h2>Lessons</h2><ol>${c.curriculum.map((l) => `<li>${esc(l.title)}${l.duration ? ` (${esc(l.duration)})` : ''}</li>`).join('')}</ol>` : ''}
+  ${c.timeline?.length ? `<h2>Timeline</h2><ol>${c.timeline.map((t) => `<li>${esc(t.timestamp ? `${t.timestamp} ` : '')}${esc(t.title)}${t.description ? `: ${esc(t.description)}` : ''}</li>`).join('')}</ol>` : c.curriculum?.length ? `<h2>Lessons</h2><ol>${c.curriculum.map((l) => `<li>${esc(l.title)}${l.duration ? ` (${esc(l.duration)})` : ''}</li>`).join('')}</ol>` : ''}
   <p><a href="/classes">All recorded classes</a></p>
 </div>`
   }

@@ -36,8 +36,9 @@ const sameText = (a, b) => String(a || '').replace(/\s+/g, ' ').trim() === Strin
 
 const settingsDoc = (await getCollection('settings').findOne({ _id: 'singleton' })) || {}
 
-const classes = (await all('classes', { status: 'Published' })).map(({ sold: _s, revenue: _r, lessons = [], ...c }) => ({
+const classes = (await all('classes', { status: 'Published' })).map(({ sold: _s, revenue: _r, video: _v, previewVideo, lessons = [], ...c }) => ({
   ...c,
+  hasPreview: Boolean(previewVideo || lessons.some((l) => l.preview)),
   // Video file details stay on the server
   lessons: lessons.map(({ video: _video, ...lesson }) => lesson),
 }))

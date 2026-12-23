@@ -60,9 +60,13 @@ export default function BunnyVideoPicker({ lessonName, onPick, onClose }) {
   const usedIn = useMemo(() => {
     const map = new Map()
     for (const course of admin?.data?.classes ?? []) {
+      const mainId = course.video?.bunnyVideoId
+      if (mainId && !map.has(mainId)) map.set(mainId, course.title || 'Untitled class')
+      const previewId = course.previewVideo?.bunnyVideoId
+      if (previewId && !map.has(previewId)) map.set(previewId, `${course.title || 'Untitled class'} (preview)`)
       for (const lesson of course.lessons ?? []) {
         const id = lesson.video?.bunnyVideoId
-        if (id && !map.has(id)) map.set(id, `${course.title || 'Untitled class'}: ${lesson.title || 'untitled lesson'}`)
+        if (id && !map.has(id)) map.set(id, `${course.title || 'Untitled class'}: ${lesson.title || 'untitled chapter'}`)
       }
     }
     return map

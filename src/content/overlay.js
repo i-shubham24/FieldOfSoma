@@ -69,7 +69,17 @@ export function overlayClasses(classes) {
         const was = (base.curriculum || []).find((l) => l.id === id) || {}
         return { ...was, id, title: lesson.title || was.title, duration: lesson.length || was.duration || '', previewable: Boolean(lesson.preview) }
       }),
+      timeline: Array.isArray(doc.timeline)
+        ? doc.timeline.map((ch, index) => ({
+            id: ch.id || `ch-${index + 1}`,
+            timestamp: ch.timestamp || '',
+            title: ch.title || '',
+            description: ch.description || '',
+          }))
+        : [],
       previewUrl: base.previewUrl || '',
+      hasPreview: Boolean(doc.hasPreview || doc.previewVideo || base.previewUrl || (doc.lessons || []).some((l) => l.preview)),
+      previewLength: doc.previewLength || '',
       videoUrl: '',
       sample,
     }
