@@ -32,7 +32,7 @@ export const about = {
           'Tai Chi brings an internal martial art discipline rooted in Taoism and Traditional Chinese Medicine training structure, balance and sensitivity to vital energy. Creative movement and Improvisation invites spontaneity in our expression and playful explorations.',
           'Today she teaches these distinct practices in Online as well as in-person format. Her intention is to create spaces for people to discover a new relationship with themselves through body and movement.',
         ],
-        image: images.kirtiWoodlandStillness,
+        image: images.kirtiTaiChiHorseStance,
       },
       {
         id: 'healing',
@@ -41,7 +41,7 @@ export const about = {
           'Field of Soma is a space to cultivate awareness about our body and make a way towards healing by restoring our self-healing capacity. This can be done when we bring a shift in our lifestyle, our habits and patterns, our energy utilisation and a regular practice. To bring a deeper shift in our consciousness, it requires work and devotion towards the body and health.',
           'This space is for people who are looking to develop a relationship with themselves that is honest, kind and with reverence to your innate capacity. This work allows to expand the presence and capacity to hold life in its fullness, its pleasures and challenges, its ease and discomforts while taking responsibility to accept what is present and what needs a change.',
         ],
-        image: images.kirtiMeadowCurvedArms,
+        image: images.kirtiForestPine,
       },
     ],
     paragraphs: [

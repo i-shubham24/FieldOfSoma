@@ -59,8 +59,8 @@ export default function Masthead() {
           sizes="(min-width: 1024px) 56rem, 100vw"
           priority
           ratio="aspect-[4/5] sm:aspect-[3/2]"
-          position="object-[center_25%]"
-          drift
+          position="object-[center_40%]"
+          drift={false}
           unveil
           delay={0.6}
           className="mx-auto max-w-4xl"

@@ -213,7 +213,7 @@ export default function Contact() {
 
             <Frame
               image={image}
-              ratio="aspect-[3/2]"
+              ratio="aspect-[4/5]"
               sizes="(min-width: 1024px) 30rem, 100vw"
               drift
               className="mt-10 sm:mt-12 lg:mt-14 w-full shadow-2xs"

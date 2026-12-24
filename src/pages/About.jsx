@@ -78,6 +78,7 @@ function Story() {
                       <Frame
                         image={chapter.image}
                         ratio="aspect-[4/5]"
+                        position={chapter.id === 'disciplines' ? 'object-[center_72%]' : 'object-center'}
                         sizes="(min-width: 1024px) 24rem, 80vw"
                         drift
                         className="w-full shadow-sm"

@@ -51,7 +51,7 @@ export const pillars = {
       body: 'Open movement inquiry drawn from contemporary dance and improvisation. There is no choreography, no performance. You follow sensation, impulses, rhythm and curiosity with movement prompts.',
       audience: 'For feeling alive, expressive and unguarded in your own skin.',
       link: { to: '/practices#creative-movement', label: 'About Creative Movement' },
-      image: images.kirtiDanceMotionBlur,
+      image: images.kirtiFieldSoma,
     },
   ],
 }

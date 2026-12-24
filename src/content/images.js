@@ -149,4 +149,144 @@ export const images = {
     800,
     'Kirti Verma reaching upward with attentive gaze in studio practice',
   ),
+  kirtiForestSunlightTrunk: photo(
+    '3u8a1763-19',
+    1200,
+    'Kirti Verma resting beside tall pine trunks in warm woodland light',
+  ),
+  kirtiHandBarkRing: photo(
+    '3u8a1769-21',
+    1200,
+    'Close study of hand resting gently on moss-covered tree bark',
+  ),
+  kirtiHandRockShadow: photo(
+    '3u8a1786-25',
+    1200,
+    'Hand resting on sunlit forest rock in quiet tactile inquiry',
+  ),
+  kirtiCollarboneShadow: photo(
+    '3u8a1792-27',
+    1200,
+    'Warm botanical shadow falling across collarbone in sunlight',
+  ),
+  kirtiSomaticCollarbone: photo(
+    '3u8a1825-29',
+    1200,
+    'Close somatic study of neck and collarbone bathed in woodland light',
+  ),
+  kirtiForestRockSeated: photo(
+    '3u8a1928-46',
+    1200,
+    'Kirti Verma seated quietly on mossy forest stone',
+  ),
+  kirtiArmSpiralCuff: photo(
+    '3u8a2219-97',
+    1200,
+    'Portrait detail of arm resting in quiet outdoor stillness',
+  ),
+  kirtiBanyanRoots: photo(
+    'kirti-banyan-roots',
+    853,
+    'Kirti Verma standing among woven aerial roots of a banyan tree',
+  ),
+  kirtiVeilProfile: photo(
+    'kirti-veil-profile',
+    1200,
+    'Side profile portrait veiled in soft sheer white fabric',
+  ),
+  kirtiVeilUpward: photo(
+    'kirti-veil-upward',
+    1200,
+    'Upward gaze framed through soft translucent fabric',
+  ),
+  dsc04933: photo(
+    'dsc04933',
+    1200,
+    'Kirti Verma guiding grounded floor rest in sunlit studio',
+  ),
+  dsc04943: photo(
+    'dsc04943',
+    1200,
+    'Group floorwork and somatic movement session inside bamboo pavilion',
+  ),
+  dsc04952: photo(
+    'dsc04952',
+    1200,
+    'Kirti Verma holding space while participants rest and sense on the floor',
+  ),
+  dsc04968: photo(
+    'dsc04968',
+    1200,
+    'Group gathering in conversation under the shaded bamboo pavilion',
+  ),
+  dsc05380: photo(
+    'dsc05380',
+    1200,
+    'Paired somatic weight and floor inquiry in studio workshop',
+  ),
+  dsc05386: photo(
+    'dsc05386',
+    1200,
+    'Participants exploring playful floor movement together',
+  ),
+  dsc05404: photo(
+    'dsc05404',
+    1200,
+    'Facilitated somatic listening session with partner resting on the floor',
+  ),
+  kirtiBanyanPortrait: photo(
+    'kirti-banyan-portrait',
+    1170,
+    'Intimate portrait of Kirti Verma framed within banyan roots',
+  ),
+  kirtiStudioReachFloor: photo(
+    'kirti-studio-reach-floor',
+    1200,
+    'Studio movement inquiry with standing and floor reaches',
+  ),
+  canopyBlueSky: photo(
+    'canopy-blue-sky',
+    1200,
+    'Tree canopy opening into clear autumn and green sky above',
+  ),
+  pr707173: photo(
+    'pr707173',
+    1200,
+    'Kirti Verma standing in tall grass beneath a wide tree canopy',
+  ),
+  pr707241: photo(
+    'pr707241',
+    1200,
+    'Arms reaching gently amid lush orchard trees and meadow grass',
+  ),
+  pr707500: photo(
+    'pr707500',
+    1200,
+    'Open-hearted gesture among tall meadow reeds at dusk',
+  ),
+  pr707531: photo(
+    'pr707531',
+    1200,
+    'Soft focus portrait of Kirti Verma moving through evening field',
+  ),
+  kirtiStudioMeditation: photo(
+    'kirti-studio-meditation',
+    1200,
+    'Kirti Verma standing meditation practice with poised hands',
+  ),
+  kirtiPartnerBackSupport: photo(
+    'kirti-partner-back-support',
+    1200,
+    'Back-to-back somatic weight-sharing study in studio',
+  ),
+  kirtiStudioArmsOpen: photo(
+    'kirti-studio-arms-open',
+    1200,
+    'Kirti Verma opening both arms in expressive contemporary study',
+  ),
+  kirtiStudioKneelingRest: photo(
+    'kirti-studio-kneeling-rest',
+    1200,
+    'Kirti Verma kneeling in quiet grounded reflection in studio',
+  ),
 }

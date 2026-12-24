@@ -32,7 +32,7 @@ function Intro() {
           <Frame
             image={image}
             ratio="aspect-[840/642]"
-            position="object-[center_28%]"
+            position="object-center"
             sizes="(min-width: 768px) 48rem, 100vw"
             priority
             drift

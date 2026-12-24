@@ -38,13 +38,13 @@ export default function KinfolkStory() {
           {/* Editorial portrait backdrop with serene face and graceful movement visible */}
           <div className="relative h-full w-full">
             <img
-              src={images.kirtiFieldPresence.src}
-              srcSet={images.kirtiFieldPresence.srcSet}
+              src={images.dsc04933.src}
+              srcSet={images.dsc04933.srcSet}
               sizes="100vw"
-              alt={images.kirtiFieldPresence.alt}
+              alt={images.dsc04933.alt}
               loading="lazy"
               decoding="async"
-              className="absolute inset-0 h-full w-full object-cover object-[center_10%] sm:object-[center_top] filter brightness-[0.85] contrast-[1.06]"
+              className="absolute inset-0 h-full w-full object-cover object-[center_25%] filter brightness-[0.85] contrast-[1.06]"
             />
             {/* Subtle atmospheric vignette */}
             <div className="absolute inset-0 bg-gradient-to-b from-black/55 via-transparent to-black/80" />

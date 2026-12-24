@@ -6,7 +6,7 @@ export const collaborations = {
     label: 'Collaborations',
     headline: [{ text: 'Bring these practices' }, { text: 'to your gathering', italic: true }],
     lede: 'Kirti collaborates with retreat hosts, wellness spaces, studios and movement festivals in India and abroad.',
-    image: images.kirtiSomaticGroupCircle,
+    image: images.dsc04943,
   },
 
   formats: [

@@ -9,7 +9,6 @@ import Inbox from './pages/Inbox'
 import Login from './pages/Login'
 import NotFound from './pages/NotFound'
 import Orders from './pages/Orders'
-import Reviews from './pages/Reviews'
 import Settings from './pages/Settings'
 import WritingEditor from './pages/WritingEditor'
 import WritingList from './pages/WritingList'
@@ -100,7 +99,6 @@ export default function AdminApp() {
         <Route path="bookings" element={<Bookings />} />
         <Route path="classes" element={<ClassList />} />
         <Route path="classes/:id" element={<ClassEditor />} />
-        <Route path="reviews" element={<Reviews />} />
         <Route path="orders" element={<Orders />} />
         <Route path="writing" element={<WritingList />} />
         <Route path="writing/:id" element={<WritingEditor />} />

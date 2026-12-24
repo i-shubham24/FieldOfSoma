@@ -65,7 +65,6 @@ export default function Dashboard() {
 
   const newMessages = data.messages.filter((m) => m.status === 'New')
   const sessionRequests = data.sessions.filter((s) => s.status === 'Requested').length
-  const waitingReviews = data.reviews.filter((r) => r.status === 'Waiting').length
   const needVideo = data.classes.filter((c) => !classHasVideo(c))
   const best = classSales(data.classes, data.orders, { live })
     .filter((item) => !live || item.sold > 0)
@@ -81,7 +80,6 @@ export default function Dashboard() {
   const needs = [
     { count: newMessages.length, title: 'New messages', detail: 'Questions and sign-ups from the website', to: '/admin/inbox', tone: 'moss' },
     { count: sessionRequests, title: 'Session requests', detail: 'Waiting for a time from you', to: '/admin/bookings', tone: 'moss' },
-    { count: waitingReviews, title: 'Reviews to approve', detail: 'Only approved reviews show on the site', to: '/admin/reviews', tone: 'sand' },
     ...(needVideo.length
       ? [
           {

@@ -134,9 +134,9 @@ function SplitPractice({ item, flip = false }) {
             <Frame
               image={item.image}
               ratio="aspect-[4/5]"
-              position="object-[center_20%]"
+              position={item.id === 'somatics' ? 'object-top' : 'object-[center_20%]'}
+              drift={item.id !== 'somatics'}
               sizes="(min-width: 1024px) 34rem, 100vw"
-              drift
               unveil
               className="lg:sticky lg:top-28"
             />

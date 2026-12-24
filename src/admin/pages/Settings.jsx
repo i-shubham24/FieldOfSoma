@@ -15,7 +15,6 @@ const ENV_BOOKING = import.meta.env.VITE_BOOKING_URL || ''
 const NOTIFY = [
   ['messages', 'A new message or session request'],
   ['orders', 'A new order'],
-  ['reviews', 'A new review to approve'],
 ]
 
 const POLICIES = [

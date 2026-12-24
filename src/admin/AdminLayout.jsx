@@ -11,7 +11,6 @@ import { ReceiptIcon } from '@phosphor-icons/react/dist/csr/Receipt'
 import { SignOutIcon } from '@phosphor-icons/react/dist/csr/SignOut'
 import { SlidersHorizontalIcon } from '@phosphor-icons/react/dist/csr/SlidersHorizontal'
 import { SquaresFourIcon } from '@phosphor-icons/react/dist/csr/SquaresFour'
-import { StarIcon } from '@phosphor-icons/react/dist/csr/Star'
 import { TrayIcon } from '@phosphor-icons/react/dist/csr/Tray'
 import { XIcon } from '@phosphor-icons/react/dist/csr/X'
 import Wordmark from '../components/layout/Wordmark'
@@ -36,7 +35,6 @@ function navFor(data) {
       items: [
         { to: '/admin/bookings', label: 'Bookings', icon: CalendarBlankIcon, badge: count(data.sessions, (s) => s.status === 'Requested'), strong: true },
         { to: '/admin/classes', label: 'Recorded classes', icon: MonitorPlayIcon },
-        { to: '/admin/reviews', label: 'Reviews', icon: StarIcon, badge: count(data.reviews, (r) => r.status === 'Waiting') },
       ],
     },
     {
