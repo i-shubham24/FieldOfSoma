@@ -6,7 +6,7 @@ export default function Wordmark({
   className = '',
   showSpiral = true,
   spiralVariant = 'core',
-  spiralSize = 24,
+  spiralSize = 30,
   palette = 'walnut',
 }) {
   const hasColor = /text-/.test(className)
@@ -21,7 +21,6 @@ export default function Wordmark({
           variant={spiralVariant}
           palette={palette}
           size={spiralSize}
-          strokeWidth={2.4}
         />
       )}
       <span>Field of Soma</span>
