@@ -5,7 +5,8 @@ import Reveal from '../components/motion/Reveal'
 import RevealLines from '../components/motion/RevealLines'
 import DraftNote from '../components/ui/DraftNote'
 import TextLink from '../components/ui/TextLink'
-import { allArticles, articles, readingTime } from '../content/articles'
+import { articles, readingTime } from '../content/articles'
+import { useLiveArticles } from '../content/overlay'
 import { PAGE_TOP } from '../lib/layout'
 import useTitle from '../lib/useTitle'
 import NotFound from './NotFound'
@@ -13,10 +14,12 @@ import { articleSeo } from '../content/seo'
 
 // One piece of writing at its own address, so it can be shared and found in search.
 export default function Article() {
+  useLiveArticles(articles)
   const { id } = useParams()
-  const index = allArticles.findIndex((item) => item.id === id)
-  const article = allArticles[index]
-  const next = article ? allArticles[(index + 1) % allArticles.length] : null
+  const list = [articles.featured, ...articles.list].filter(Boolean)
+  const index = list.findIndex((item) => item.id === id)
+  const article = list[index]
+  const next = article ? list[(index + 1) % list.length] : null
 
   useTitle({
     ...(article ? articleSeo(article) : { title: 'Page not found' }),

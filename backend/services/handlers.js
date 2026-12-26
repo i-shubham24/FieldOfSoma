@@ -1,5 +1,6 @@
 import { ensureDb, getCollection, isDbConnected } from '../config/db.js'
 import { notifyAddress, sendContactEmail, sendSimpleEmail, smtpConfigured } from '../mailer.js'
+import { emailCodeOn } from '../routes/auth.js'
 import { passwordMode } from '../middleware/auth.js'
 import { sanitizePayload } from '../middleware/sanitize.js'
 import {
@@ -14,7 +15,14 @@ import {
   verifySignedPayload,
 } from './razorpay.js'
 import { createBunnyTusUpload, getBunnyConfig, resolveBunnyVideoId, signBunnyEmbedUrl, signBunnyHlsUrl } from './bunny.js'
-import { getCatalog, messageRecord, orderRecord, previewSecondsFor } from './records.js'
+import {
+  displayDate,
+  expandPurchasedClassIds,
+  getCatalog,
+  messageRecord,
+  orderRecord,
+  previewSecondsFor,
+} from './records.js'
 import { bunnyStorageConfigured } from './photos.js'
 
 const SITE_URL = (process.env.SITE_URL || 'https://www.fieldofsoma.com').replace(/\/$/, '')
@@ -107,6 +115,33 @@ async function savePaidOrder(doc) {
 
 const money = (amount, currency) => (currency === 'USD' ? `$${amount}` : `₹${Number(amount).toLocaleString('en-IN')}`)
 
+export async function syncMemberFromPaidOrders(email) {
+  const clean = String(email || '').trim().toLowerCase()
+  if (!isEmail(clean)) return
+  await ensureDb()
+  const ordersCol = getCollection('orders')
+  const membersCol = getCollection('members')
+  if (!ordersCol || !membersCol) return
+  const existingMember = await membersCol.findOne({ email: clean }, { projection: { _id: 1 } })
+  if (!existingMember) return
+  const paid = await ordersCol.find({ email: clean, status: 'Paid' }, { projection: { classIds: 1, total: 1, amount: 1 } }).toArray()
+  const owns = [...new Set(paid.flatMap((o) => o.classIds || []))]
+  const spent = paid.reduce((sum, o) => sum + (Number(o.total ?? o.amount) || 0), 0)
+  await membersCol.updateOne({ email: clean }, { $set: { owns, spent, updatedAt: new Date().toISOString() } })
+}
+
+export async function handleResendOrderReceipt(order) {
+  if (!order) return { ok: false, status: 404, error: 'Order not found.' }
+  if (order.status !== 'Paid') return { ok: false, status: 400, error: 'Only paid orders have access to resend.' }
+  if (!isEmail(order.email)) return { ok: false, status: 400, error: 'This order has no valid email address.' }
+  if (!smtpConfigured()) return { ok: false, status: 503, error: 'Email is not set up yet. Add SMTP_USER and SMTP_PASS in Vercel.' }
+  await sendReceipt(order)
+  const access = displayDate(new Date())
+  const receiptSentAt = new Date().toISOString()
+  await getCollection('orders')?.updateOne({ id: order.id }, { $set: { access, receiptSentAt } })
+  return { ok: true, access, receiptSentAt }
+}
+
 async function sendReceipt(order) {
   if (!smtpConfigured() || !isEmail(order.email)) return
   const first = String(order.name || '').split(' ')[0] || 'there'
@@ -197,9 +232,11 @@ export async function handleVerifyPaymentOrder(rawBody) {
     paidTotal = Number(rzpOrder.amount || 0) / 100
   }
 
-  const pricing = computeServerOrderTotal(verifiedIds, verifiedCurrency, await getCatalog())
+  const catalog = await getCatalog()
+  const pricing = computeServerOrderTotal(verifiedIds, verifiedCurrency, catalog)
   if (!pricing.ok) return pricing
   if (Number.isFinite(paidTotal) && paidTotal > 0) pricing.total = paidTotal
+  const { classIds: unlockedIds, bundleIds } = expandPurchasedClassIds(pricing.classIds, catalog)
 
   const doc = orderRecord({
     id: `SOMA_${String(rzpOrderId).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48)}`,
@@ -208,6 +245,8 @@ export async function handleVerifyPaymentOrder(rawBody) {
     name,
     email,
     pricing,
+    classIds: unlockedIds,
+    bundleIds,
     method,
   })
 
@@ -330,9 +369,13 @@ export async function handlePaymentWebhook({ rawBodyString, parsedBody, signatur
   }
 
   if (event.event === 'refund.processed' || event.event === 'refund.created' || event.event === 'payment.refunded') {
+    const existing = await col.findOne(match, { projection: { id: 1, email: 1, status: 1 } })
     await col.updateOne(match, {
       $set: { status: 'Refunded', ...(refund.id ? { refundId: refund.id } : {}), updatedAt: new Date().toISOString() },
     })
+    if (existing?.email && existing.status !== 'Refunded') {
+      await syncMemberFromPaidOrders(existing.email).catch(() => {})
+    }
     return { ok: true, received: true }
   }
 
@@ -350,10 +393,12 @@ export async function handlePaymentWebhook({ rawBodyString, parsedBody, signatur
       .map((id) => id.trim())
       .filter(Boolean)
     const currency = String(payment.currency || rzpOrder.currency || 'INR').toUpperCase()
-    const pricing = computeServerOrderTotal(ids, currency, await getCatalog())
+    const catalog = await getCatalog()
+    const pricing = computeServerOrderTotal(ids, currency, catalog)
     if (!pricing.ok || !paymentId) return { ok: true, received: true, note: 'Order could not be rebuilt from notes.' }
     const paid = Number(payment.amount || rzpOrder.amount_paid || 0) / 100
     if (paid > 0) pricing.total = paid
+    const { classIds: unlockedIds, bundleIds } = expandPurchasedClassIds(pricing.classIds, catalog)
 
     await savePaidOrder(
       orderRecord({
@@ -363,6 +408,8 @@ export async function handlePaymentWebhook({ rawBodyString, parsedBody, signatur
         name: notes.customerName,
         email: notes.customerEmail || payment.email,
         pricing,
+        classIds: unlockedIds,
+        bundleIds,
         method: payment.method,
       }),
     )
@@ -495,7 +542,7 @@ export async function getIntegrationStatus() {
     ok: true,
     database: isDbConnected(),
     email: smtpConfigured(),
-    signIn: { password: passwordMode() === 'hash' ? 'hashed' : passwordMode() || 'missing', emailCode: process.env.ADMIN_EMAIL_CODE !== 'off' && smtpConfigured() },
+    signIn: { password: passwordMode() === 'hash' ? 'hashed' : passwordMode() || 'missing', emailCode: emailCodeOn() },
     razorpay: {
       keyConfigured: Boolean(rzp.keyId),
       secretConfigured: Boolean(rzp.keySecret),

@@ -23,7 +23,7 @@ function replyBody(message) {
   return `Hi ${firstName},\n\n\n\nKirti\nField of Soma\n\n${message.name} wrote:\n${quoted}`
 }
 
-const reply = (message) => ({ from: ADMIN_EMAIL, to: message.email, subject: REPLY_SUBJECT, body: replyBody(message) })
+const reply = (message, fromEmail) => ({ from: fromEmail || ADMIN_EMAIL, to: message.email, subject: REPLY_SUBJECT, body: replyBody(message) })
 
 export default function Inbox() {
   useAdminTitle('Inbox')
@@ -228,7 +228,7 @@ export default function Inbox() {
             </blockquote>
 
             <div className="flex flex-wrap gap-2.5">
-              <a href={gmailCompose(reply(selected))} target="_blank" rel="noreferrer" className={button.primary}>
+              <a href={gmailCompose(reply(selected, data.profile?.email))} target="_blank" rel="noreferrer" className={button.primary}>
                 <EnvelopeSimpleIcon size={16} aria-hidden="true" />
                 Reply in Gmail
               </a>
@@ -256,7 +256,7 @@ export default function Inbox() {
             </div>
             <p className="-mt-2 text-[0.8125rem] text-soma-clay-deep">
               Use another email app?{' '}
-              <a href={mailtoCompose(reply(selected))} className="text-soma-moss underline underline-offset-2 hover:text-soma-ink">
+              <a href={mailtoCompose(reply(selected, data.profile?.email))} className="text-soma-moss underline underline-offset-2 hover:text-soma-ink">
                 Open your email app
               </a>{' '}
               or copy the address above.

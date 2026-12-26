@@ -62,8 +62,18 @@ export function previewSecondsFor(doc) {
   return 0
 }
 
-export function hasPublishedBunnyVideo(doc) {
+export function hasPublishedBunnyVideo(doc, allClasses = []) {
   if (!doc || doc.status !== 'Published') return false
+  if (doc.kind === 'bundle') {
+    const childIds = Array.isArray(doc.bundleClassIds) ? doc.bundleClassIds.filter(Boolean) : []
+    if (childIds.length < 2) return false
+    if (!Array.isArray(allClasses) || !allClasses.length) return true
+    const byId = new Map(allClasses.map((c) => [c.id, c]))
+    return childIds.every((id) => {
+      const child = byId.get(id)
+      return child && child.kind !== 'bundle' && hasPublishedBunnyVideo(child)
+    })
+  }
   if (doc.video?.bunnyVideoId && doc.video?.sample !== true) return true
   if (doc.bunnyVideoId) return true
   if (
@@ -77,28 +87,54 @@ export function hasPublishedBunnyVideo(doc) {
 
 export function toPublicClassDoc(doc) {
   const { sold: _s, revenue: _r, video: _v, previewVideo, lessons = [], ...rest } = doc
-  const previewSeconds = previewSecondsFor(doc)
+  const isBundle = doc?.kind === 'bundle'
+  const bundleClassIds = isBundle && Array.isArray(doc.bundleClassIds) ? doc.bundleClassIds.filter(Boolean) : []
+  const previewSeconds = isBundle ? 0 : previewSecondsFor(doc)
   return {
     ...rest,
+    kind: isBundle ? 'bundle' : 'class',
+    bundleClassIds,
     previewSeconds,
-    hasPreview: Boolean(previewSeconds > 0 || previewVideo?.bunnyVideoId || lessons.some((l) => l.preview)),
-    lessons: lessons.map(({ video: _video, ...lesson }) => lesson),
+    hasPreview: isBundle ? false : Boolean(previewSeconds > 0 || previewVideo?.bunnyVideoId || lessons.some((l) => l.preview)),
+    timeline: isBundle ? [] : Array.isArray(doc.timeline) ? doc.timeline : [],
+    lessons: isBundle ? [] : lessons.map(({ video: _video, ...lesson }) => lesson),
   }
 }
 
 export function catalogFromClasses(classes) {
   return Object.fromEntries(
     classes
-      .filter((c) => c.status === 'Published' && Number(c.priceValue) > 0)
+      .filter((c) => c.status === 'Published' && Number(c.priceValue) > 0 && (c.kind !== 'bundle' || (Array.isArray(c.bundleClassIds) && c.bundleClassIds.length >= 2)))
       .map((c) => [
         c.id,
         {
           title: clip(c.title, 140),
           priceInr: Number(c.priceValue),
           priceUsd: Number(c.priceUsd) || CANONICAL_CLASSES[c.id]?.priceUsd || 0,
+          kind: c.kind === 'bundle' ? 'bundle' : 'class',
+          bundleClassIds: c.kind === 'bundle' && Array.isArray(c.bundleClassIds) ? c.bundleClassIds.filter(Boolean) : [],
         },
       ]),
   )
+}
+
+export function expandPurchasedClassIds(selectedIds = [], catalog = {}) {
+  const unlocked = new Set()
+  const bundleIds = []
+  for (const id of selectedIds) {
+    const cleanId = String(id || '').trim()
+    if (!cleanId) continue
+    const spec = catalog[cleanId]
+    if (spec?.kind === 'bundle' && Array.isArray(spec.bundleClassIds) && spec.bundleClassIds.length) {
+      bundleIds.push(cleanId)
+      for (const childId of spec.bundleClassIds) {
+        if (childId) unlocked.add(String(childId).trim())
+      }
+    } else {
+      unlocked.add(cleanId)
+    }
+  }
+  return { classIds: [...unlocked], bundleIds }
 }
 
 /* Orders */
@@ -110,6 +146,8 @@ export function orderRecord({
   name,
   email,
   pricing,
+  classIds,
+  bundleIds = [],
   method = '',
   mode = 'razorpay',
   status = 'Paid',
@@ -123,7 +161,8 @@ export function orderRecord({
     payId: clip(paymentId, 80),
     name: clip(name, 100) || 'Student',
     email: clip(email, 120).toLowerCase(),
-    classIds: pricing.classIds,
+    classIds: Array.isArray(classIds) ? classIds : pricing.classIds,
+    ...(bundleIds.length ? { bundleIds } : {}),
     items: pricing.items,
     total: pricing.total,
     amount: pricing.total,
@@ -136,6 +175,41 @@ export function orderRecord({
     mode,
     date: displayDate(createdAt),
     createdAt: new Date(createdAt).toISOString(),
+  }
+}
+
+export function todayKolkataIso(now = new Date()) {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat('en-GB', { timeZone: TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit' })
+      .formatToParts(now)
+      .map((p) => [p.type, p.value]),
+  )
+  return `${parts.year}-${parts.month}-${parts.day}`
+}
+
+export function bookingRecordFromRequest(data = {}, messageId = null) {
+  const now = new Date()
+  const requestLabel = String(data.request || data.subject || '').toLowerCase()
+  const isGroup = Boolean(data.class) || requestLabel.includes('group') || requestLabel.includes('weekly') || requestLabel.includes('join a class') || requestLabel.includes('live class')
+  const format = clip(data.format || (isGroup ? 'Group' : 'Online'), 80)
+  return {
+    id: `req_${messageId || `${now.getTime()}_${Math.floor(Math.random() * 1000)}`}`,
+    messageId,
+    sessionType: isGroup ? 'Group' : '1:1',
+    name: clip(data.name, 100) || clip(data.email, 120) || 'Visitor',
+    email: clip(data.email, 120).toLowerCase(),
+    phone: clip(data.phone, 40),
+    practice: clip(data.class || data.practice || 'Somatic Movement Therapy', 140),
+    format,
+    preferred: clip(data.preferredTime || data.preferred || '', 120),
+    requested: displayDate(now),
+    status: 'Requested',
+    date: clip(data.date, 20),
+    time: clip(data.time, 20),
+    where: '',
+    note: clip(data.notes || data.message || '', 2000),
+    source: 'website',
+    createdAt: now.toISOString(),
   }
 }
 

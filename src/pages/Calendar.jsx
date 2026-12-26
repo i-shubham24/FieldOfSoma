@@ -11,6 +11,7 @@ import SendFallback from '../components/ui/SendFallback'
 import TextLink from '../components/ui/TextLink'
 import ConsultationBuilder from '../components/interactive/ConsultationBuilder'
 import { calendar } from '../content/calendar'
+import { useLiveSchedule, useLiveSettings } from '../content/overlay'
 import { isEmail, sendForm } from '../lib/forms'
 import { PAGE_TOP } from '../lib/layout'
 import { EASE } from '../lib/motion'
@@ -20,9 +21,19 @@ import Honeypot from '../components/ui/Honeypot'
 import { pages } from '../content/seo'
 
 // Kirti's Cal.com or Calendly link: from the admin's Settings when published, else from Vercel
-const BOOKING_URL = calendar.bookingUrl || import.meta.env.VITE_BOOKING_URL
+const ENV_BOOKING_URL = import.meta.env.VITE_BOOKING_URL || ''
 
-const classLabel = (row) => `${row.title}, ${row.day} ${row.time} (${row.format})`
+const classLabel = (row) => {
+  if (!row) return 'Weekly group class'
+  const when = row.kind === 'date' && row.date ? `${formatEventDate(row.date)} ${row.time}` : `${row.day} ${row.time}`
+  return `${row.title}, ${when} (${row.format})`
+}
+
+function formatEventDate(iso) {
+  if (!iso) return ''
+  const d = new Date(`${iso}T12:00:00`)
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
+}
 
 function Intro() {
   const { label, headline, lede } = calendar.intro
@@ -54,11 +65,12 @@ function BookingModal({ request, onClose }) {
   const reduce = useReducedMotion()
   useDialog(ref, onClose)
 
+  const allClassRows = [...(schedule.events || []), ...(schedule.rows || [])]
   const [values, setValues] = useState({
     focus: form.private.focusOptions[0],
     format: form.private.formatOptions[0],
     time: form.timeOptions[0],
-    class: request.classLabel ?? classLabel(schedule.rows[0]),
+    class: request.classLabel ?? (allClassRows[0] ? classLabel(allClassRows[0]) : 'Weekly group class'),
     name: '',
     email: '',
     notes: '',
@@ -182,12 +194,14 @@ function BookingModal({ request, onClose }) {
                   </Field>
                 </div>
               </>
-            ) : (
+            ) : allClassRows.length ? (
               <Field id="booking-class" as="select" label="Class" value={values.class} onChange={set('class')}>
-                {schedule.rows.map((row) => (
+                {allClassRows.map((row) => (
                   <option key={row.id}>{classLabel(row)}</option>
                 ))}
               </Field>
+            ) : (
+              <Field id="booking-class" label="Class" value={values.class} onChange={set('class')} />
             )}
 
             <div className="grid gap-8 sm:grid-cols-2">
@@ -264,58 +278,112 @@ function Paths({ onSelectPath }) {
 }
 
 function Week({ onSelectClass }) {
-  const { heading, rows, note, placeholder } = calendar.schedule
+  const { heading, rows = [], events = [], note, placeholder } = calendar.schedule
+  if (!rows.length && !events.length) return null
 
   return (
     <section className="bg-soma-linen py-28 md:py-40">
       <div className="shell">
-        <div className="mx-auto grid max-w-6xl gap-12 lg:grid-cols-12 lg:gap-8">
-          <div className="lg:col-span-3">
-            <Reveal as="h2" className="text-heading">
-              {heading}
-            </Reveal>
-            {placeholder ? <DraftNote className="mt-5">{note}</DraftNote> : null}
-          </div>
-          <ul className="border-t border-soma-ink/15 lg:col-span-8 lg:col-start-5">
-            {rows.map((row, i) => (
-              <Reveal
-                as="li"
-                key={row.id}
-                delay={i * 0.05}
-                className="grid grid-cols-2 items-baseline gap-x-6 gap-y-1 border-b border-soma-ink/15 py-6 sm:grid-cols-12"
-              >
-                <p className="font-display text-[1.5rem] leading-[1.2] font-medium sm:col-span-3">
-                  {row.day}
-                </p>
-                <p className="text-right text-[0.9375rem] text-soma-ink/80 tabular-nums sm:col-span-2 sm:text-left">
-                  {row.time}
-                </p>
-                <p className="font-display text-[1.375rem] leading-[1.25] text-soma-moss italic sm:col-span-4">
-                  {row.title}
-                </p>
-                <p className="text-right text-[0.875rem] text-soma-clay-deep sm:col-span-2 sm:text-left">
-                  {row.format}
-                </p>
-                <div className="col-span-2 text-right sm:col-span-1">
-                  <button
-                    type="button"
-                    onClick={() => onSelectClass(classLabel(row))}
-                    aria-label={`Ask to join ${row.title} on ${row.day}`}
-                    className="tap-area link-rest -mr-2 min-h-11 cursor-pointer px-2 text-[0.875rem] font-medium text-soma-moss transition-colors hover:text-soma-ink"
-                  >
-                    Join
-                  </button>
-                </div>
+        {events.length ? (
+          <div className={`mx-auto grid max-w-6xl gap-12 lg:grid-cols-12 lg:gap-8 ${rows.length ? 'mb-20 border-b border-soma-ink/15 pb-16' : ''}`}>
+            <div className="lg:col-span-3">
+              <Reveal as="h2" className="text-heading">
+                Upcoming live classes
               </Reveal>
-            ))}
-          </ul>
-        </div>
+              <p className="mt-4 text-[0.875rem] leading-relaxed text-soma-clay-deep">
+                Published directly by Kirti. Click Join to reserve your place.
+              </p>
+            </div>
+            <ul className="border-t border-soma-ink/15 lg:col-span-8 lg:col-start-5">
+              {events.map((row, i) => (
+                <Reveal
+                  as="li"
+                  key={row.id}
+                  delay={i * 0.05}
+                  className="grid grid-cols-2 items-baseline gap-x-6 gap-y-1 border-b border-soma-ink/15 py-6 sm:grid-cols-12"
+                >
+                  <p className="font-display text-[1.375rem] leading-[1.2] font-medium sm:col-span-3">
+                    {formatEventDate(row.date)}
+                  </p>
+                  <p className="text-right text-[0.9375rem] text-soma-ink/80 tabular-nums sm:col-span-2 sm:text-left">
+                    {row.time}
+                  </p>
+                  <div className="sm:col-span-4">
+                    <p className="font-display text-[1.375rem] leading-[1.25] text-soma-moss italic">
+                      {row.title}
+                    </p>
+                    {row.notes || row.where ? (
+                      <p className="mt-1 text-[0.8125rem] text-soma-clay-deep">{row.notes || row.where}</p>
+                    ) : null}
+                  </div>
+                  <p className="text-right text-[0.875rem] text-soma-clay-deep sm:col-span-2 sm:text-left">
+                    {row.format}
+                  </p>
+                  <div className="col-span-2 text-right sm:col-span-1">
+                    <button
+                      type="button"
+                      onClick={() => onSelectClass(classLabel(row))}
+                      aria-label={`Ask to join ${row.title} on ${formatEventDate(row.date)}`}
+                      className="tap-area link-rest -mr-2 min-h-11 cursor-pointer px-2 text-[0.875rem] font-medium text-soma-moss transition-colors hover:text-soma-ink"
+                    >
+                      Join
+                    </button>
+                  </div>
+                </Reveal>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+
+        {rows.length ? (
+          <div className="mx-auto grid max-w-6xl gap-12 lg:grid-cols-12 lg:gap-8">
+            <div className="lg:col-span-3">
+              <Reveal as="h2" className="text-heading">
+                {heading}
+              </Reveal>
+              {placeholder ? <DraftNote className="mt-5">{note}</DraftNote> : null}
+            </div>
+            <ul className="border-t border-soma-ink/15 lg:col-span-8 lg:col-start-5">
+              {rows.map((row, i) => (
+                <Reveal
+                  as="li"
+                  key={row.id}
+                  delay={i * 0.05}
+                  className="grid grid-cols-2 items-baseline gap-x-6 gap-y-1 border-b border-soma-ink/15 py-6 sm:grid-cols-12"
+                >
+                  <p className="font-display text-[1.5rem] leading-[1.2] font-medium sm:col-span-3">
+                    {row.day}
+                  </p>
+                  <p className="text-right text-[0.9375rem] text-soma-ink/80 tabular-nums sm:col-span-2 sm:text-left">
+                    {row.time}
+                  </p>
+                  <p className="font-display text-[1.375rem] leading-[1.25] text-soma-moss italic sm:col-span-4">
+                    {row.title}
+                  </p>
+                  <p className="text-right text-[0.875rem] text-soma-clay-deep sm:col-span-2 sm:text-left">
+                    {row.format}
+                  </p>
+                  <div className="col-span-2 text-right sm:col-span-1">
+                    <button
+                      type="button"
+                      onClick={() => onSelectClass(classLabel(row))}
+                      aria-label={`Ask to join ${row.title} on ${row.day}`}
+                      className="tap-area link-rest -mr-2 min-h-11 cursor-pointer px-2 text-[0.875rem] font-medium text-soma-moss transition-colors hover:text-soma-ink"
+                    >
+                      Join
+                    </button>
+                  </div>
+                </Reveal>
+              ))}
+            </ul>
+          </div>
+        ) : null}
       </div>
     </section>
   )
 }
 
-function Request() {
+function Request({ bookingUrl }) {
   const { heading, body, bookingBody, image } = calendar.request
 
   return (
@@ -331,7 +399,7 @@ function Request() {
               delay={0.08}
               className="mt-6 max-w-[42ch] text-lede font-light text-soma-ink/80"
             >
-              {BOOKING_URL ? bookingBody : body}
+              {bookingUrl ? bookingBody : body}
             </Reveal>
             <Frame
               image={image}
@@ -342,9 +410,9 @@ function Request() {
             />
           </div>
           <div className="lg:col-span-7">
-            {BOOKING_URL ? (
+            {bookingUrl ? (
               <iframe
-                src={BOOKING_URL}
+                src={bookingUrl}
                 title="Book a time with Kirti Verma"
                 loading="lazy"
                 className="h-[44rem] w-full border border-soma-sand bg-soma-paper"
@@ -360,6 +428,9 @@ function Request() {
 }
 
 export default function Calendar() {
+  useLiveSchedule(calendar)
+  const liveSettings = useLiveSettings()
+  const bookingUrl = liveSettings?.settings?.bookingUrl || calendar.bookingUrl || ENV_BOOKING_URL
   useTitle({
     ...pages.calendar,
   })
@@ -370,7 +441,7 @@ export default function Calendar() {
       <Intro />
       <Paths onSelectPath={(type) => setRequest({ type })} />
       <Week onSelectClass={(label) => setRequest({ type: 'group', classLabel: label })} />
-      <Request />
+      <Request bookingUrl={bookingUrl} />
 
       <AnimatePresence>
         {request ? <BookingModal request={request} onClose={() => setRequest(null)} /> : null}

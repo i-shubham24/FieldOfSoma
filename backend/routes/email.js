@@ -1,7 +1,7 @@
 import { ensureDb, getCollection, isDbConnected } from '../config/db.js'
 import { sendContactEmail } from '../mailer.js'
 import { createRateLimiter } from '../middleware/rateLimit.js'
-import { kindFromForm, messageRecord } from '../services/records.js'
+import { bookingRecordFromRequest, kindFromForm, messageRecord } from '../services/records.js'
 
 const inquiryLimiter = createRateLimiter({ bucket: 'email_inquiries', maxRequests: 5, windowMs: 600_000 })
 const subscribeLimiter = createRateLimiter({ bucket: 'subscribe', maxRequests: 5, windowMs: 600_000 })
@@ -53,6 +53,10 @@ export default async function emailRoutes(fastify) {
     await ensureDb()
     if (isDbConnected()) {
       await getCollection('messages').insertOne({ ...record })
+      const isBookingRequest = record.kind === 'session' || (record.kind === 'class' && Boolean(String(data.request || '').trim()))
+      if (isBookingRequest) {
+        await getCollection('bookings')?.insertOne(bookingRecordFromRequest(data, record.id))
+      }
       savedToDb = true
     }
 

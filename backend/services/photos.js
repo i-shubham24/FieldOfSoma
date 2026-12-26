@@ -41,6 +41,40 @@ export async function storePhoto(buffer) {
   return { ok: true, src: `https://${cdn}/photos/${name}`, path: `photos/${name}`, bytes: buffer.length }
 }
 
+const MAX_AUDIO_BYTES = 15 * 1024 * 1024
+
+export function sniffAudio(buffer) {
+  if (!buffer || buffer.length < 12) return null
+  if (buffer.subarray(0, 3).toString('ascii') === 'ID3') return 'mp3'
+  if (buffer[0] === 0xff && (buffer[1] & 0xe0) === 0xe0) return 'mp3'
+  if (buffer.subarray(0, 4).toString('ascii') === 'RIFF' && buffer.subarray(8, 12).toString('ascii') === 'WAVE') return 'wav'
+  if (buffer.subarray(4, 8).toString('ascii') === 'ftyp') return 'm4a'
+  if (buffer.subarray(0, 4).toString('ascii') === 'OggS') return 'ogg'
+  if (buffer[0] === 0x1a && buffer[1] === 0x45 && buffer[2] === 0xdf && buffer[3] === 0xa3) return 'webm'
+  return null
+}
+
+export async function storeAudio(buffer) {
+  if (!bunnyStorageConfigured()) return { ok: false, status: 503, error: 'Media storage is not set up yet. Add BUNNY_STORAGE_* keys or paste an audio URL.' }
+  if (!Buffer.isBuffer(buffer) || buffer.length === 0) return { ok: false, status: 400, error: 'No audio file was sent.' }
+  if (buffer.length > MAX_AUDIO_BYTES) return { ok: false, status: 413, error: 'This audio file is too large (15 MB max).' }
+  const ext = sniffAudio(buffer)
+  if (!ext) return { ok: false, status: 415, error: 'This file is not an MP3, WAV, M4A, OGG or WebM audio file.' }
+
+  const name = `${Date.now().toString(36)}-${crypto.randomBytes(6).toString('hex')}.${ext}`
+  const host = process.env.BUNNY_STORAGE_HOST || 'storage.bunnycdn.com'
+  const zone = encodeURIComponent(process.env.BUNNY_STORAGE_ZONE)
+  const response = await fetch(`https://${host}/${zone}/audio/${name}`, {
+    method: 'PUT',
+    headers: { AccessKey: process.env.BUNNY_STORAGE_KEY, 'Content-Type': 'application/octet-stream' },
+    body: buffer,
+  })
+  if (!response.ok) return { ok: false, status: 502, error: 'The audio file could not be saved to storage.' }
+
+  const cdn = process.env.BUNNY_STORAGE_CDN_HOST.replace(/^https?:\/\//, '').replace(/\/$/, '')
+  return { ok: true, src: `https://${cdn}/audio/${name}`, path: `audio/${name}`, bytes: buffer.length }
+}
+
 const IMAGE_FILE = /\.(webp|jpe?g|png|avif|gif)$/i
 
 function escapeRegex(value) {

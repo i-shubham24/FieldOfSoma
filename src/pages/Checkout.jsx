@@ -11,7 +11,8 @@ import { isEmail, sendForm } from '../lib/forms'
 import { validateNewPassword } from '../lib/password'
 import { PAGE_TOP } from '../lib/layout'
 import { newOrderId, pay, paymentsLive } from '../lib/payments'
-import { logoutBuyer, recordOrder, setBuyerAccount, useAccount, usePurchasedClasses } from '../lib/purchases'
+import { classes as catalogContent } from '../content/classes'
+import { expandSelectedClassIds, logoutBuyer, recordOrder, setBuyerAccount, useAccount, usePurchasedClasses } from '../lib/purchases'
 import useTitle from '../lib/useTitle'
 import Honeypot from '../components/ui/Honeypot'
 import { pages } from '../content/seo'
@@ -169,7 +170,7 @@ export default function Checkout() {
   useTitle(pages.checkout)
   const cart = useCart()
   const account = useAccount()
-  const { isPurchased } = usePurchasedClasses()
+  const { isOwned } = usePurchasedClasses()
   const [step, setStep] = useState(1)
   const [authMode, setAuthMode] = useState('signup')
   const [details, setDetails] = useState({ name: '', email: '', password: '' })
@@ -183,8 +184,8 @@ export default function Checkout() {
   // Set straight away, before React re-renders, so a double click cannot pay twice
   const payingRef = useRef(false)
 
-  // Never charge twice for a class someone already owns
-  const items = cart.items.filter((item) => !isPurchased(item.id))
+  // Never charge twice for a class or bundle someone already owns
+  const items = cart.items.filter((item) => !isOwned(item))
   const { total } = totalsFor(items)
 
   useEffect(() => {
@@ -298,7 +299,7 @@ export default function Checkout() {
 
     const placed = {
       id: result.orderId || newOrderId(),
-      classIds: ids,
+      classIds: Array.isArray(result.classIds) && result.classIds.length ? result.classIds : expandSelectedClassIds(ids, catalogContent.items),
       total: result.total ?? total,
       currency: result.currency || 'INR',
       name: details.name.trim(),

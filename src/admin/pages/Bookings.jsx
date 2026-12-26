@@ -6,33 +6,38 @@ import { PlusIcon } from '@phosphor-icons/react/dist/csr/Plus'
 import { TrashIcon } from '@phosphor-icons/react/dist/csr/Trash'
 import { WhatsappLogoIcon } from '@phosphor-icons/react/dist/csr/WhatsappLogo'
 import { ADMIN_EMAIL, PRACTICES } from '../sampleData'
+import ScheduleCalendar from '../ScheduleCalendar'
 import { useAdminData } from '../store'
 import useAdminTitle from '../useAdminTitle'
-import { AdminSelect, button, field, FieldError, label, Notice, PageHeader, panel, SampleNote, StatCard, Tag, Toggle } from '../ui'
+import { AdminSelect, button, field, FieldError, label, Notice, PageHeader, panel, SampleNote, Segmented, StatCard, Tag, Toggle } from '../ui'
 import { formatDate, formatTime, gmailCompose, newId, todayIso } from '../util'
 
-const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
+const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday', 'Flexible', 'Monthly']
 const FORMATS = ['Online', 'In person', 'In person, monthly', 'Online and in person']
+const SESSION_TYPES = ['1:1', 'Group']
 const PLACE_FOR = { Online: 'Online, link sent by email', 'In person': 'Studio, Dharamshala' }
 
 const longDate = (iso) => formatDate(iso, { weekday: 'long', day: 'numeric', month: 'long' })
 
-function detailsEmail(session) {
+function detailsEmail(session, fromEmail) {
   const first = session.name.split(' ')[0]
   return gmailCompose({
-    from: ADMIN_EMAIL,
+    from: fromEmail || ADMIN_EMAIL,
     to: session.email,
     subject: `Your session with Kirti on ${formatDate(session.date, { weekday: 'long', day: 'numeric', month: 'long' })}`,
-    body: `Hi ${first},\n\nYour private session is booked:\n\n${longDate(session.date)}, ${formatTime(session.time)}\n${session.practice}, ${session.format.toLowerCase()}\nWhere: ${session.where}\n\nIf the time no longer works, just reply to this email.\n\nKirti\nField of Soma`,
+    body: `Hi ${first},\n\nYour ${(session.sessionType || 'private').toLowerCase()} session is booked:\n\n${longDate(session.date)}, ${formatTime(session.time)}\n${session.practice}, ${session.format.toLowerCase()}\nWhere: ${session.where}\n\nIf the time no longer works, just reply to this email.\n\nKirti\nField of Soma`,
   })
 }
 
-// Pick a date, time and place for a session
+// Pick a date, time, type and place for a session
 function TimeForm({ session, onSave, onCancel }) {
   const [values, setValues] = useState({
     date: session.date || '',
     time: session.time || '',
     where: session.where || PLACE_FOR[session.format] || '',
+    sessionType: session.sessionType || '1:1',
+    format: session.format || 'Online',
+    practice: session.practice || PRACTICES[0],
   })
   const [error, setError] = useState('')
   const set = (key) => (event) => setValues((current) => ({ ...current, [key]: event.target.value }))
@@ -71,6 +76,32 @@ function TimeForm({ session, onSave, onCancel }) {
           </label>
           <input id={`where-${session.id}`} value={values.where} onChange={set('where')} className={`${field} h-11`} />
         </div>
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor={`type-${session.id}`} className={label}>
+            Session type
+          </label>
+          <AdminSelect id={`type-${session.id}`} value={values.sessionType} onChange={set('sessionType')} className="h-11">
+            {SESSION_TYPES.map((t) => (
+              <option key={t}>{t}</option>
+            ))}
+          </AdminSelect>
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor={`format-${session.id}`} className={label}>
+            Format
+          </label>
+          <AdminSelect id={`format-${session.id}`} value={values.format} onChange={set('format')} className="h-11">
+            {[...new Set([...FORMATS, values.format].filter(Boolean))].map((f) => (
+              <option key={f}>{f}</option>
+            ))}
+          </AdminSelect>
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor={`practice-${session.id}`} className={label}>
+            Practice or class
+          </label>
+          <input id={`practice-${session.id}`} value={values.practice} onChange={set('practice')} className={`${field} h-11`} />
+        </div>
       </div>
       <FieldError>{error}</FieldError>
       <div className="flex flex-wrap gap-2">
@@ -85,7 +116,7 @@ function TimeForm({ session, onSave, onCancel }) {
   )
 }
 
-function SessionCard({ session, message, highlight, onBook, onStatus, onDelete }) {
+function SessionCard({ session, message, profileEmail, highlight, onBook, onStatus, onDelete }) {
   const [editing, setEditing] = useState(false)
   const [confirmCancel, setConfirmCancel] = useState(false)
   const past = session.status === 'Booked' && session.date < todayIso()
@@ -100,11 +131,13 @@ function SessionCard({ session, message, highlight, onBook, onStatus, onDelete }
           <p className="flex flex-wrap items-center gap-2">
             <span className="text-[1rem] font-semibold">{session.name}</span>
             <Tag>{session.status}</Tag>
+            <Tag tone="clay">{session.sessionType || '1:1'}</Tag>
             {past ? <Tag tone="warn">Date has passed</Tag> : null}
           </p>
           <p className="mt-0.5 text-[0.8125rem] text-soma-clay-deep">
             {session.practice}, {session.format.toLowerCase()}
-            {session.status === 'Requested' ? `. Prefers ${session.preferred.toLowerCase()}. Asked ${session.requested.toLowerCase()}.` : ''}
+            {session.status === 'Requested' && session.preferred ? `. Prefers ${session.preferred.toLowerCase()}.` : ''}
+            {session.status === 'Requested' && session.requested ? ` Asked ${session.requested.toLowerCase()}.` : ''}
           </p>
         </div>
         {session.date && session.status !== 'Requested' ? (
@@ -146,7 +179,7 @@ function SessionCard({ session, message, highlight, onBook, onStatus, onDelete }
           ) : null}
           {session.status === 'Booked' ? (
             <>
-              <a href={detailsEmail(session)} target="_blank" rel="noreferrer" className={button.primary}>
+              <a href={detailsEmail(session, profileEmail)} target="_blank" rel="noreferrer" className={button.primary}>
                 <EnvelopeSimpleIcon size={16} aria-hidden="true" />
                 Email the details
               </a>
@@ -189,7 +222,9 @@ function SessionCard({ session, message, highlight, onBook, onStatus, onDelete }
 
 function WeeklyClasses() {
   const { data, add, patch, remove, log } = useAdminData()
-  const rows = [...data.schedule].sort((a, b) => DAYS.indexOf(a.day) - DAYS.indexOf(b.day) || a.time.localeCompare(b.time))
+  const rows = data.schedule
+    .filter((row) => row.kind !== 'date' && !row.date)
+    .sort((a, b) => DAYS.indexOf(a.day) - DAYS.indexOf(b.day) || String(a.time || '').localeCompare(String(b.time || '')))
   const change = (id, changes) => patch('schedule', id, changes)
 
   return (
@@ -197,14 +232,16 @@ function WeeklyClasses() {
       <div className="flex flex-wrap items-end justify-between gap-3 border-b border-[#E4DCCF] pb-3">
         <div>
           <h2 id="weekly-title" className="font-display text-[1.375rem] font-normal">
-            Weekly classes
+            Recurring weekly classes
           </h2>
-          <p className="mt-1 text-[0.875rem] text-[#5E5045]">The week on the Calendar page. Changes save as you make them.</p>
+          <p className="mt-1 text-[0.875rem] text-[#5E5045]">
+            Regular weekly or flexible group slots shown on the Calendar page. Changes save and appear live right away.
+          </p>
         </div>
         <button
           type="button"
           onClick={() => {
-            add('schedule', { id: newId('w'), day: 'Monday', time: '07:00', title: PRACTICES[0], format: 'Online', onSite: false }, { atEnd: true })
+            add('schedule', { id: newId('w'), kind: 'weekly', day: 'Monday', time: '07:00', title: PRACTICES[0], practice: PRACTICES[0], sessionType: 'Group', format: 'Online', onSite: true }, { atEnd: true })
             log('Added a weekly class')
           }}
           className={button.primary}
@@ -213,6 +250,11 @@ function WeeklyClasses() {
           Add a weekly class
         </button>
       </div>
+      <datalist id="weekly-practice-options">
+        {PRACTICES.map((p) => (
+          <option key={p} value={p} />
+        ))}
+      </datalist>
 
       <div className={`${panel} relative overflow-x-auto`}>
         <table className="w-full border-collapse text-[0.875rem] max-md:block md:min-w-[700px]">
@@ -244,11 +286,13 @@ function WeeklyClasses() {
                     <input aria-label={`Time for ${name}`} type="time" step="900" value={row.time} onChange={(e) => change(row.id, { time: e.target.value })} className={`${field} h-10 w-full md:w-[120px]`} />
                   </td>
                   <td className="border-b border-[#EDE6DA] px-2 py-2 max-md:col-span-2 max-md:border-0 max-md:p-0">
-                    <AdminSelect ariaLabel={`Practice for ${name}`} value={row.title} onChange={(e) => change(row.id, { title: e.target.value })} className="h-10">
-                      {PRACTICES.map((p) => (
-                        <option key={p}>{p}</option>
-                      ))}
-                    </AdminSelect>
+                    <input
+                      aria-label={`Class title for ${name}`}
+                      list="weekly-practice-options"
+                      value={row.title}
+                      onChange={(e) => change(row.id, { title: e.target.value })}
+                      className={`${field} h-10`}
+                    />
                   </td>
                   <td className="border-b border-[#EDE6DA] px-2 py-2 max-md:border-0 max-md:p-0">
                     <AdminSelect ariaLabel={`Format for ${name}`} value={row.format} onChange={(e) => change(row.id, { format: e.target.value })} className="h-10">
@@ -296,10 +340,11 @@ function WeeklyClasses() {
 
 export default function Bookings() {
   useAdminTitle('Bookings')
-  const { data, patch, remove, log } = useAdminData()
+  const { data, add, patch, remove, log } = useAdminData()
   const [params, setParams] = useSearchParams()
   const [highlight, setHighlight] = useState(null)
   const [historyOpen, setHistoryOpen] = useState(false)
+  const [typeFilter, setTypeFilter] = useState('All')
   const [notice, setNotice] = useState(null)
   const today = todayIso()
 
@@ -308,17 +353,19 @@ export default function Bookings() {
   useEffect(() => {
     if (!wanted) return
     setHighlight(wanted)
+    setTypeFilter('All')
     if (['Done', 'Cancelled'].includes(data.sessions.find((s) => s.id === wanted)?.status)) setHistoryOpen(true)
     setParams({}, { replace: true })
     setTimeout(() => document.getElementById(`session-${wanted}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 60)
   }, [wanted, setParams, data.sessions])
 
   const byTime = (a, b) => `${a.date}${a.time}`.localeCompare(`${b.date}${b.time}`)
-  const requests = data.sessions.filter((s) => s.status === 'Requested')
-  const booked = data.sessions.filter((s) => s.status === 'Booked').sort(byTime)
-  const history = data.sessions.filter((s) => s.status === 'Done' || s.status === 'Cancelled').sort((a, b) => byTime(b, a))
-  const comingUp = booked.filter((s) => s.date >= today)
-  const shown = data.schedule.filter((row) => row.onSite)
+  const matchesType = (s) => typeFilter === 'All' || (s.sessionType || '1:1') === typeFilter
+  const requests = data.sessions.filter((s) => s.status === 'Requested' && matchesType(s))
+  const booked = data.sessions.filter((s) => s.status === 'Booked' && matchesType(s)).sort(byTime)
+  const history = data.sessions.filter((s) => (s.status === 'Done' || s.status === 'Cancelled') && matchesType(s)).sort((a, b) => byTime(b, a))
+  const comingUp = data.sessions.filter((s) => s.status === 'Booked' && s.date >= today).sort(byTime)
+  const shown = data.schedule.filter((row) => row.onSite !== false)
   const bookingLink = data.settings.bookingUrl || import.meta.env.VITE_BOOKING_URL || ''
 
   const card = (session) => {
@@ -328,6 +375,7 @@ export default function Bookings() {
         key={session.id}
         session={session}
         message={message}
+        profileEmail={data.profile?.email}
         highlight={highlight === session.id}
         onBook={(values) => {
           const next = { ...session, ...values, status: 'Booked' }
@@ -351,26 +399,65 @@ export default function Bookings() {
 
   return (
     <div className="flex flex-col gap-8">
-      <PageHeader title="Bookings" intro="Private sessions and the weekly classes.">
+      <PageHeader title="Bookings" intro="1:1 sessions, group classes, and your live calendar.">
         <SampleNote />
       </PageHeader>
 
       <section aria-label="Bookings at a glance" className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(190px,1fr))]">
-        <StatCard label="Requests waiting" value={String(requests.length)} note={requests.length ? 'Offer each a time' : 'All answered'} />
+        <StatCard label="Requests waiting" value={String(data.sessions.filter((s) => s.status === 'Requested').length)} note="Offer each a time" />
         <StatCard label="Sessions coming up" value={String(comingUp.length)} note={comingUp[0] ? `Next: ${formatDate(comingUp[0].date)}, ${formatTime(comingUp[0].time)}` : 'Nothing booked'} />
-        <StatCard label="Weekly classes" value={String(shown.length)} note="Shown on the site" />
+        <StatCard label="Published schedule" value={String(shown.length)} note="Live on the Calendar page" />
       </section>
 
       {notice ? (
         <Notice>
           {notice.text}{' '}
           {notice.session ? (
-            <a href={detailsEmail(notice.session)} target="_blank" rel="noreferrer" className="font-semibold underline underline-offset-2">
+            <a href={detailsEmail(notice.session, data.profile?.email)} target="_blank" rel="noreferrer" className="font-semibold underline underline-offset-2">
               Email them the details
             </a>
           ) : null}
         </Notice>
       ) : null}
+
+      <ScheduleCalendar
+        sessions={data.sessions}
+        schedule={data.schedule}
+        onSaveDateClass={(record, isUpdate) => {
+          if (isUpdate) {
+            patch('schedule', record.id, record)
+            log(`Updated "${record.title}" on ${formatDate(record.date)}`)
+            setNotice({ text: `Saved "${record.title}" for ${formatDate(record.date)}.` })
+          } else {
+            add('schedule', record)
+            log(`Published "${record.title}" on ${formatDate(record.date)}`)
+            setNotice({ text: record.onSite ? `Published "${record.title}" on ${formatDate(record.date)} to the Calendar page.` : `Saved "${record.title}" as hidden.` })
+          }
+        }}
+        onRemoveDateClass={(item) => {
+          remove('schedule', item.id)
+          log(`Removed "${item.title}" on ${formatDate(item.date)}`)
+          setNotice({ text: `Removed "${item.title}".` })
+        }}
+        onSelectSession={(session) => {
+          setTypeFilter('All')
+          setHighlight(session.id)
+          setTimeout(() => document.getElementById(`session-${session.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 40)
+        }}
+      />
+
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Segmented
+          label="Filter bookings by type"
+          value={typeFilter}
+          onChange={setTypeFilter}
+          options={[
+            ['All', 'All sessions'],
+            ['1:1', '1:1 only'],
+            ['Group', 'Group only'],
+          ]}
+        />
+      </div>
 
       <section aria-labelledby="requests-title" className="flex flex-col gap-4">
         <h2 id="requests-title" className="border-b border-[#E4DCCF] pb-3 font-display text-[1.375rem] font-normal">

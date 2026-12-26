@@ -5,6 +5,7 @@ import RevealLines from '../components/motion/RevealLines'
 import DraftNote from '../components/ui/DraftNote'
 import TextLink from '../components/ui/TextLink'
 import { articles, readingTime } from '../content/articles'
+import { useLiveArticles } from '../content/overlay'
 import { PAGE_TOP } from '../lib/layout'
 import useTitle from '../lib/useTitle'
 import NewsletterForm from '../sections/home/NewsletterForm'
@@ -159,6 +160,7 @@ function Letters() {
 }
 
 export default function Articles() {
+  useLiveArticles(articles)
   const articlesSchema = {
     '@context': 'https://schema.org',
     '@type': 'CollectionPage',

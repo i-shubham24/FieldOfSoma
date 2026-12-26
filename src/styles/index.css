@@ -119,7 +119,7 @@
     padding-inline: 1.5rem;
   }
 
-  /* Folded phones (about 280–340px wide): a little less margin so lines still fit */
+  /* Folded phones (about 280 to 340px wide): a little less margin so lines still fit */
   @media (max-width: 22.4375rem) {
     .shell {
       padding-inline: 1rem;

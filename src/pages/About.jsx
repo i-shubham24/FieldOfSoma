@@ -6,13 +6,15 @@ import Reveal from '../components/motion/Reveal'
 import RevealLines from '../components/motion/RevealLines'
 import DraftNote from '../components/ui/DraftNote'
 import { about } from '../content/about'
+import { useLiveSettings } from '../content/overlay'
 import { PAGE_TOP } from '../lib/layout'
 import { EASE } from '../lib/motion'
 import useTitle from '../lib/useTitle'
 import { pages } from '../content/seo'
 
-function Intro() {
+function Intro({ liveBio }) {
   const { label, headline, lede, image, caption } = about.intro
+  const shownLede = liveBio || lede
 
   return (
     <section className={`${PAGE_TOP} pb-12 sm:pb-16 lg:pb-20`}>
@@ -28,7 +30,7 @@ function Intro() {
               delay={0.2}
               className="mt-6 sm:mt-7 max-w-[36ch] font-display text-[clamp(1.25rem,1.9vw,1.65rem)] leading-[1.38] text-soma-ink/90"
             >
-              {lede}
+              {shownLede}
             </Reveal>
           </div>
           <div className="lg:col-span-5 max-w-sm sm:max-w-md lg:max-w-none mx-auto w-full">
@@ -354,6 +356,7 @@ function WhatClientsSay() {
 }
 
 export default function About() {
+  const liveSettings = useLiveSettings()
   const personSchema = {
     '@context': 'https://schema.org',
     '@type': 'ProfilePage',
@@ -389,7 +392,7 @@ export default function About() {
 
   return (
     <>
-      <Intro />
+      <Intro liveBio={liveSettings?.profile?.bio} />
       <Story />
       <Lineage />
       <Philosophy />

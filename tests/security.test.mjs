@@ -4,7 +4,6 @@
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { describe, test } from 'node:test'
 
 process.env.ENTITLEMENT_SECRET = 'entitlement-test-secret-entitlement-test-secret'
@@ -20,7 +19,8 @@ const { sanitizePayload } = await import('../backend/middleware/sanitize.js')
 const { hashPassword, passwordMode } = await import('../backend/middleware/auth.js')
 const razorpay = await import('../backend/services/razorpay.js')
 const { signBunnyEmbedUrl } = await import('../backend/services/bunny.js')
-const { sniffImage } = await import('../backend/services/photos.js')
+const { sniffAudio, sniffImage } = await import('../backend/services/photos.js')
+const { bookingRecordFromRequest, catalogFromClasses, expandPurchasedClassIds, hasPublishedBunnyVideo } = await import('../backend/services/records.js')
 
 const CATALOG = {
   'neck-shoulder-freedom': { title: 'Neck and Shoulder Freedom', priceInr: 600, priceUsd: 8 },
@@ -41,6 +41,35 @@ describe('prices come from the server', () => {
     assert.equal(razorpay.computeServerOrderTotal(['not-priced'], 'INR', CATALOG).ok, false)
     assert.equal(razorpay.computeServerOrderTotal([], 'INR', CATALOG).ok, false)
     assert.equal(razorpay.computeServerOrderTotal('neck-shoulder-freedom', 'INR', CATALOG).ok, false)
+  })
+
+  test('bundles price as a bundle and expand to unlock all included classes', () => {
+    const docs = [
+      { id: 'c1', title: 'Class 1', status: 'Published', priceValue: 600, video: { bunnyVideoId: '11111111-1111-4111-8111-111111111111' } },
+      { id: 'c2', title: 'Class 2', status: 'Published', priceValue: 700, video: { bunnyVideoId: '22222222-2222-4222-8222-222222222222' } },
+      { id: 'b1', kind: 'bundle', title: 'Two Class Bundle', status: 'Published', priceValue: 1000, bundleClassIds: ['c1', 'c2'] },
+      { id: 'b-short', kind: 'bundle', title: 'One Class Bundle', status: 'Published', priceValue: 500, bundleClassIds: ['c1'] },
+    ]
+    assert.equal(hasPublishedBunnyVideo(docs[2], docs), true)
+    assert.equal(hasPublishedBunnyVideo(docs[3], docs), false)
+    const catalog = catalogFromClasses(docs)
+    assert.ok(catalog.b1)
+    assert.equal(catalog['b-short'], undefined)
+    const priced = razorpay.computeServerOrderTotal(['b1'], 'INR', catalog)
+    assert.equal(priced.ok, true)
+    assert.equal(priced.total, 1000)
+    const expanded = expandPurchasedClassIds(priced.classIds, catalog)
+    assert.deepEqual(expanded.classIds, ['c1', 'c2'])
+    assert.deepEqual(expanded.bundleIds, ['b1'])
+  })
+
+  test('booking requests detect 1:1 vs group sessions', () => {
+    const priv = bookingRecordFromRequest({ name: 'Asha', email: 'asha@example.com', request: 'Private session', practice: 'Tai Chi', format: 'Online' }, 10)
+    assert.equal(priv.sessionType, '1:1')
+    assert.equal(priv.status, 'Requested')
+    const grp = bookingRecordFromRequest({ name: 'Rohan', email: 'rohan@example.com', request: 'Join a weekly class', class: 'Tai Chi, Wednesday 6:30 pm' }, 11)
+    assert.equal(grp.sessionType, 'Group')
+    assert.equal(grp.practice, 'Tai Chi, Wednesday 6:30 pm')
   })
 })
 
@@ -104,6 +133,12 @@ describe('input', () => {
     assert.equal(sniffImage(Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('WEBP')])), 'webp')
     assert.equal(sniffImage(Buffer.from('<?php echo "hi"; ?>')), null)
   })
+
+  test('only real audio files are accepted', () => {
+    assert.equal(sniffAudio(Buffer.concat([Buffer.from('ID3'), Buffer.alloc(12)])), 'mp3')
+    assert.equal(sniffAudio(Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('WAVE')])), 'wav')
+    assert.equal(sniffAudio(Buffer.from('<?php echo "hi"; ?>')), null)
+  })
 })
 
 describe('admin sign-in', () => {
@@ -138,7 +173,7 @@ describe('built site', () => {
     const names = ['RAZORPAY_KEY_SECRET', 'RAZORPAY_WEBHOOK_SECRET', 'MONGODB_URI', 'SMTP_PASS', 'ENTITLEMENT_SECRET', 'BUNNY_STREAM_API_KEY', 'BUNNY_STORAGE_KEY', 'ADMIN_PASSWORD', 'CAL_WEBHOOK_SECRET', 'BUTTONDOWN_API_KEY']
     const values = names.map((name) => process.env[name]).filter((value) => value && value.length >= 8)
     for (const file of readdirSync(dist).filter((f) => f.endsWith('.js'))) {
-      const text = readFileSync(join(dist.pathname.replace(/^\/(\w:)/, '$1'), file), 'utf8')
+      const text = readFileSync(new URL(file, dist), 'utf8')
       for (const value of values) assert.equal(text.includes(value), false, `a secret value appears in ${file}`)
       assert.doesNotMatch(text, /mongodb(\+srv)?:\/\//, `a database address appears in ${file}`)
     }

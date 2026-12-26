@@ -18,7 +18,7 @@ import { KIND_LABEL } from './sampleData'
 import { signOut } from './session'
 import { findPhoto, useAdminData } from './store'
 import { AdminPhoto, SampleNote, Tag, button } from './ui'
-import { rupees } from './util'
+import { formatOrderMoney } from './util'
 
 function navFor(data) {
   const count = (list, test) => list.filter(test).length
@@ -123,7 +123,7 @@ function SideNav({ onSignOut }) {
 function searchAll(data, q) {
   const has = (...values) => values.some((value) => String(value ?? '').toLowerCase().includes(q))
   const groups = [
-    ['Orders', data.orders.filter((o) => has(o.id, o.name, o.email)).map((o) => ({ title: o.id, detail: `${o.name}, ${rupees(o.amount)}, ${o.status}`, to: `/admin/orders?id=${o.id}` }))],
+    ['Orders', data.orders.filter((o) => has(o.id, o.name, o.email)).map((o) => ({ title: o.id, detail: `${o.name}, ${formatOrderMoney(o.amount, o.currency)}, ${o.status}`, to: `/admin/orders?id=${o.id}` }))],
     ['Inbox', data.messages.filter((m) => has(m.name, m.email, m.message)).map((m) => ({ title: m.name, detail: `${KIND_LABEL[m.kind]}, ${m.when}`, to: `/admin/inbox?id=${m.id}` }))],
     ['Bookings', data.sessions.filter((s) => has(s.name, s.email)).map((s) => ({ title: s.name, detail: `${s.practice}, ${s.status}`, to: `/admin/bookings?id=${s.id}` }))],
     ['Classes', data.classes.filter((c) => has(c.title, c.practiceName)).map((c) => ({ title: c.title, detail: `${c.practiceName}, ${c.status}`, to: `/admin/classes/${c.id}` }))],

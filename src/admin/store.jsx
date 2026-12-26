@@ -90,8 +90,11 @@ function normalize(server) {
     const legacyVideo = lessons.find((l) => l.video)?.video ?? null
     const video = c.video ?? legacyVideo
     const legacyPreview = lessons.find((l) => l.preview && l.video && l.video.id !== video?.id)?.video ?? null
+    const isBundle = c.kind === 'bundle'
     return {
       ...c,
+      kind: isBundle ? 'bundle' : 'class',
+      bundleClassIds: isBundle && Array.isArray(c.bundleClassIds) ? c.bundleClassIds.filter(Boolean) : [],
       video,
       previewVideo: c.previewVideo ?? legacyPreview,
       previewSeconds: c.previewSeconds ?? '',
@@ -103,7 +106,25 @@ function normalize(server) {
       requirements: c.requirements ?? [],
     }
   })
-  data.sessions = data.sessions.map((s) => ({ ...s, note: s.note ?? '', preferred: s.preferred ?? '', requested: s.requested ?? '', format: s.format ?? '' }))
+  data.schedule = data.schedule.map((row) => ({
+    ...row,
+    kind: row.kind === 'date' || row.date ? 'date' : 'weekly',
+    date: row.date ?? '',
+    endTime: row.endTime ?? '',
+    practice: row.practice ?? '',
+    sessionType: row.sessionType ?? 'Group',
+    where: row.where ?? '',
+    notes: row.notes ?? '',
+    onSite: row.onSite !== false,
+  }))
+  data.sessions = data.sessions.map((s) => ({
+    ...s,
+    sessionType: s.sessionType ?? '1:1',
+    note: s.note ?? '',
+    preferred: s.preferred ?? '',
+    requested: s.requested ?? '',
+    format: s.format ?? '',
+  }))
   // Server-made orders carry total/paymentId; the screens read amount/payId
   data.orders = data.orders.map((o) => ({ ...o, amount: o.amount ?? o.total ?? 0, payId: o.payId ?? o.paymentId ?? '', items: o.items ?? [], promo: o.promo ?? '', discount: o.discount ?? 0 }))
   return data
@@ -372,5 +393,17 @@ export const useOptionalAdminData = () => useContext(AdminData)
 export const findPhoto = (data, id) =>
   data.photos.find((p) => p.id === id) ?? SITE_PHOTOS.find((p) => p.id === id) ?? null
 export const classTitle = (data, id) => data.classes.find((c) => c.id === id)?.title ?? id
-export const classHasVideo = (c) => Boolean(c?.video || (c?.lessons || []).some((lesson) => lesson.video))
-export const lessonsMissingVideo = (c) => (classHasVideo(c) ? 0 : 1)
+export const classHasVideo = (c, allClasses = []) => {
+  if (!c) return false
+  if (c.kind === 'bundle') {
+    const ids = Array.isArray(c.bundleClassIds) ? c.bundleClassIds.filter(Boolean) : []
+    if (ids.length < 2) return false
+    if (!allClasses.length) return true
+    return ids.every((id) => {
+      const child = allClasses.find((item) => item.id === id)
+      return child && child.kind !== 'bundle' && Boolean(child.video || (child.lessons || []).some((lesson) => lesson.video))
+    })
+  }
+  return Boolean(c.video || (c.lessons || []).some((lesson) => lesson.video))
+}
+export const lessonsMissingVideo = (c, allClasses = []) => (classHasVideo(c, allClasses) ? 0 : 1)

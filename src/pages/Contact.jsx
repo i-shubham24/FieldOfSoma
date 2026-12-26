@@ -8,6 +8,7 @@ import EmailActions from '../components/ui/EmailActions'
 import Field from '../components/ui/Field'
 import SendFallback from '../components/ui/SendFallback'
 import { contact } from '../content/contact'
+import { useLiveSettings } from '../content/overlay'
 import { isEmail, sendForm } from '../lib/forms'
 import { PAGE_TOP } from '../lib/layout'
 import useTitle from '../lib/useTitle'
@@ -144,6 +145,23 @@ function MessageForm() {
 }
 
 export default function Contact() {
+  const liveSettings = useLiveSettings()
+  const profile = liveSettings?.profile
+  const details = contact.details
+    .map((item) => {
+      if (item.term === 'Email' && profile?.email) return { ...item, value: profile.email }
+      if (item.term === 'WhatsApp' && profile?.whatsapp) {
+        return { ...item, value: profile.whatsapp, href: `https://wa.me/${profile.whatsapp.replace(/\D/g, '')}` }
+      }
+      if (item.term === 'Instagram' && profile?.instagram) return { ...item, href: profile.instagram }
+      if (item.term === 'Address' && profile?.address) return { ...item, value: profile.address }
+      return item
+    })
+    .concat(
+      profile?.address && !contact.details.some((d) => d.term === 'Address')
+        ? [{ term: 'Address', value: profile.address }]
+        : [],
+    )
   const contactSchema = {
     '@context': 'https://schema.org',
     '@type': 'ContactPage',
@@ -184,7 +202,7 @@ export default function Contact() {
             </Reveal>
 
             <Reveal as="dl" delay={0.5} className="mt-12 border-t border-soma-sand">
-              {contact.details.map((detail) => (
+              {details.map((detail) => (
                 <div
                   key={detail.term}
                   className="grid grid-cols-1 items-baseline gap-1 border-b border-soma-sand py-4 min-[360px]:grid-cols-[7rem_minmax(0,1fr)] min-[360px]:gap-4"

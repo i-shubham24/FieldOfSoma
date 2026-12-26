@@ -45,6 +45,8 @@ function Intro() {
 // then the price and one action.
 function ClassCard({ item, isPurchased, inCart, onAddToCart, onPlayFullVideo }) {
   const original = priceValue(item.originalPrice)
+  const isBundle = item.kind === 'bundle'
+  const bundleCount = (item.bundleClassIds || []).length
 
   return (
     <article className="group flex h-full flex-col">
@@ -67,11 +69,15 @@ function ClassCard({ item, isPurchased, inCart, onAddToCart, onPlayFullVideo }) 
           <span className="absolute top-3 right-3 bg-soma-moss px-2 py-0.5 text-[0.75rem] font-semibold tracking-wider text-white uppercase">
             Owned
           </span>
+        ) : isBundle ? (
+          <span className="absolute top-3 left-3 bg-soma-ink/85 px-2.5 py-0.5 text-[0.75rem] font-medium tracking-wider text-white uppercase">
+            Bundle / {bundleCount} classes
+          </span>
         ) : null}
       </Link>
       <div className="mt-5 flex items-baseline justify-between gap-4">
         <span className="font-display text-[1.125rem] leading-[1.2] text-soma-moss italic">
-          {item.practiceName}
+          {isBundle ? `Bundle (${bundleCount} classes)` : item.practiceName}
         </span>
         <span className="text-[0.8125rem] whitespace-nowrap text-soma-clay-deep tabular-nums">
           {item.duration}
@@ -85,7 +91,7 @@ function ClassCard({ item, isPurchased, inCart, onAddToCart, onPlayFullVideo }) 
       <p className="mt-3 max-w-[40ch] text-[0.9375rem] leading-[1.65] text-soma-ink/80">{item.focus}</p>
       <div className="mt-auto flex items-center justify-between gap-4 pt-6">
         {isPurchased ? (
-          <span className="text-[0.875rem] text-soma-moss">In My Videos</span>
+          <span className="text-[0.875rem] text-soma-moss">{isBundle ? 'All classes unlocked' : 'In My Videos'}</span>
         ) : (
           <span className="text-[0.9375rem] tabular-nums">
             <span className="font-semibold">{item.price}</span>
@@ -95,7 +101,11 @@ function ClassCard({ item, isPurchased, inCart, onAddToCart, onPlayFullVideo }) 
           </span>
         )}
         {isPurchased ? (
-          <TextLink onClick={() => onPlayFullVideo(item)}>Play</TextLink>
+          isBundle ? (
+            <TextLink to={`/classes/${item.id}`}>Open bundle</TextLink>
+          ) : (
+            <TextLink onClick={() => onPlayFullVideo(item)}>Play</TextLink>
+          )
         ) : inCart ? (
           <TextLink to="/cart">Go to cart</TextLink>
         ) : (
@@ -107,6 +117,10 @@ function ClassCard({ item, isPurchased, inCart, onAddToCart, onPlayFullVideo }) 
 }
 
 function CinemaSection({ item, isPurchased, inCart, onAddToCart, onPreview, onPlayFullVideo }) {
+  const isBundle = item.kind === 'bundle'
+  const bundleCount = (item.bundleClassIds || []).length
+  const interactiveMedia = !isBundle && (isPurchased || item.hasPreview)
+
   return (
     <section className="min-h-[85vh] md:min-h-screen border-b border-soma-sand/70 flex items-center py-16 md:py-24">
       <div className="shell w-full">
@@ -118,10 +132,10 @@ function CinemaSection({ item, isPurchased, inCart, onAddToCart, onPreview, onPl
                 src={item.image.src}
                 srcSet={item.image.srcSet}
                 alt={item.image.alt || item.title}
-                className={`h-full w-full object-cover ${isPurchased || item.hasPreview ? 'transition-transform duration-700 ease-soma group-hover:scale-105' : ''}`}
+                className={`h-full w-full object-cover ${interactiveMedia ? 'transition-transform duration-700 ease-soma group-hover:scale-105' : ''}`}
                 loading="lazy"
               />
-              {isPurchased || item.hasPreview ? (
+              {interactiveMedia ? (
                 <>
                   <button
                     type="button"
@@ -140,11 +154,15 @@ function CinemaSection({ item, isPurchased, inCart, onAddToCart, onPreview, onPl
                     {isPurchased ? 'In My Videos' : item.previewLength ? `Preview (${item.previewLength})` : 'Free preview'}
                   </div>
                 </>
+              ) : isBundle ? (
+                <div className="absolute bottom-4 left-4 bg-soma-ink/85 px-3 py-1.5 text-xs text-white">
+                  {bundleCount} classes included
+                </div>
               ) : null}
             </div>
 
             <div className="mt-4 flex items-center justify-between text-xs text-soma-clay-deep px-1">
-              <span>{item.duration} • {item.level}</span>
+              <span>{[item.duration, item.level].filter(Boolean).join(' • ')}</span>
               {item.rating ? <span>{item.rating} ★ ({item.ratingCount} reviews)</span> : null}
             </div>
           </div>
@@ -157,7 +175,7 @@ function CinemaSection({ item, isPurchased, inCart, onAddToCart, onPreview, onPl
               </span>
               <span className="text-xs text-soma-clay-deep">/</span>
               <span className="text-xs text-soma-clay-deep uppercase tracking-wider">
-                {isPurchased ? 'Purchased Video' : 'Full Guided Series'}
+                {isBundle ? `Discounted Bundle (${bundleCount} classes)` : isPurchased ? 'Purchased Video' : 'Full Guided Series'}
               </span>
             </div>
 
@@ -210,13 +228,22 @@ function CinemaSection({ item, isPurchased, inCart, onAddToCart, onPreview, onPl
 
             <div className="mt-7 flex flex-wrap items-center gap-4">
               {isPurchased ? (
-                <button
-                  type="button"
-                  onClick={() => onPlayFullVideo(item)}
-                  className="cursor-pointer bg-soma-moss px-7 py-3.5 text-center text-sm font-medium text-soma-paper transition-colors duration-300 hover:bg-soma-moss-light"
-                >
-                  Play the class
-                </button>
+                item.kind === 'bundle' ? (
+                  <Link
+                    to={`/classes/${item.id}`}
+                    className="bg-soma-moss px-7 py-3.5 text-center text-sm font-medium text-soma-paper transition-colors duration-300 hover:bg-soma-moss-light"
+                  >
+                    Open bundle
+                  </Link>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => onPlayFullVideo(item)}
+                    className="cursor-pointer bg-soma-moss px-7 py-3.5 text-center text-sm font-medium text-soma-paper transition-colors duration-300 hover:bg-soma-moss-light"
+                  >
+                    Play the class
+                  </button>
+                )
               ) : inCart ? (
                 <Link
                   to="/cart"
@@ -238,7 +265,7 @@ function CinemaSection({ item, isPurchased, inCart, onAddToCart, onPreview, onPl
                 to={`/classes/${item.id}`}
                 className="border border-soma-sand px-6 py-3.5 text-center text-xs font-medium uppercase tracking-wider text-soma-ink transition-colors hover:border-soma-ink"
               >
-                View Full Curriculum
+                {item.kind === 'bundle' ? 'View Bundle' : 'View Full Curriculum'}
               </Link>
             </div>
           </div>
@@ -252,7 +279,7 @@ function Library() {
   useLiveClasses(classes)
   const [searchParams, setSearchParams] = useSearchParams()
   const tabParam = searchParams.get('tab')
-  const { purchases, isPurchased } = usePurchasedClasses()
+  const { purchases, isPurchased, isOwned } = usePurchasedClasses()
   const cart = useCart()
 
   const [viewMode, setViewMode] = useState('grid') // 'grid' | 'cinema'
@@ -261,26 +288,35 @@ function Library() {
 
   const reduce = useReducedMotion()
 
+  const ownedClassCount = classes.items.filter((item) => item.kind !== 'bundle' && isPurchased(item.id)).length
+
   // The filter lives in the address (?tab=tai-chi), so Back, links and reloads all agree with it
-  const filterIds = ['all', 'my-videos', ...classes.filters.map((f) => f.id)]
+  const filterIds = ['all', 'classes', 'bundles', 'my-videos', ...classes.filters.map((f) => f.id)]
   const filter = filterIds.includes(tabParam) ? tabParam : 'all'
 
   // Compute filter tabs dynamically
   const filterTabs = [
-    { id: 'all', label: 'All classes' },
+    { id: 'all', label: 'All' },
+    { id: 'classes', label: 'Classes' },
+    { id: 'bundles', label: 'Bundles' },
     {
       id: 'my-videos',
-      label: purchases.length > 0 ? `My Videos (${purchases.length})` : 'My Videos',
+      label: ownedClassCount > 0 ? `My Videos (${ownedClassCount})` : 'My Videos',
     },
     ...classes.filters.filter((f) => f.id !== 'all'),
   ]
 
   // Filter visible items
-  const visible = filter === 'my-videos'
-    ? classes.items.filter((item) => purchases.includes(item.id))
-    : filter === 'all'
-    ? classes.items
-    : classes.items.filter((item) => item.practice === filter)
+  const visible =
+    filter === 'my-videos'
+      ? classes.items.filter((item) => item.kind !== 'bundle' && isPurchased(item.id))
+      : filter === 'classes'
+        ? classes.items.filter((item) => item.kind !== 'bundle')
+        : filter === 'bundles'
+          ? classes.items.filter((item) => item.kind === 'bundle')
+          : filter === 'all'
+            ? classes.items
+            : classes.items.filter((item) => item.practice === filter)
 
   const handleFilterChange = (id) => setSearchParams(id === 'all' ? {} : { tab: id }, { replace: true })
 
@@ -391,7 +427,9 @@ function Library() {
             <p className="mt-3 text-sm text-soma-clay-deep font-light leading-relaxed">
               {filter === 'all'
                 ? 'Kirti is publishing her recorded classes now. Check back soon, or write to inquire about live sessions.'
-                : 'No classes in this practice are published yet.'}
+                : filter === 'bundles'
+                  ? 'No discounted bundles are published yet.'
+                  : 'No classes in this practice are published yet.'}
             </p>
             {filter !== 'all' ? (
               <button
@@ -413,7 +451,7 @@ function Library() {
             <CinemaSection
               key={item.id}
               item={item}
-              isPurchased={isPurchased(item.id)}
+              isPurchased={isOwned(item)}
               inCart={cart.inCart(item.id)}
               onAddToCart={(course) => cart.add(course.id)}
               onPreview={(course) => setSelectedPreviewCourse(course)}
@@ -440,7 +478,7 @@ function Library() {
                   >
                     <ClassCard
                       item={item}
-                      isPurchased={isPurchased(item.id)}
+                      isPurchased={isOwned(item)}
                       inCart={cart.inCart(item.id)}
                       onAddToCart={(course) => cart.add(course.id)}
                       onPlayFullVideo={(course) => setSelectedFullVideoCourse(course)}

@@ -12,9 +12,9 @@ import LessonVideo from '../LessonVideo'
 import PhotoPicker from '../PhotoPicker'
 import SearchPreview from '../SearchPreview'
 import { PRACTICES } from '../sampleData'
-import { useAdminData } from '../store'
+import { classHasVideo, findPhoto, useAdminData } from '../store'
 import useAdminTitle from '../useAdminTitle'
-import { AutoTextarea, AdminSelect, button, field, label, Notice, panel, SampleNote, Tag } from '../ui'
+import { AdminPhoto, AutoTextarea, AdminSelect, button, field, label, Notice, panel, SampleNote, Tag } from '../ui'
 import { formatDuration, newId, rupees, slugify } from '../util'
 import NotFound from './NotFound'
 
@@ -65,6 +65,8 @@ function legacyLessonsToTimeline(lessons = []) {
 }
 
 const BLANK = {
+  kind: 'class',
+  bundleClassIds: [],
   title: '',
   subtitle: '',
   practiceName: PRACTICES[0],
@@ -84,27 +86,33 @@ const BLANK = {
   seoDescription: '',
 }
 
-function toForm(source) {
+function toForm(source, isBundle = false) {
   const lessons = Array.isArray(source.lessons) ? source.lessons : []
-  const video = source.video ?? lessons.find((l) => l.video)?.video ?? null
-  const previewVideo =
-    source.previewVideo ?? lessons.find((l) => l.preview && l.video && l.video.id !== video?.id)?.video ?? null
-  const previewSeconds =
-    source.previewSeconds !== undefined && source.previewSeconds !== null && source.previewSeconds !== ''
+  const video = isBundle ? null : source.video ?? lessons.find((l) => l.video)?.video ?? null
+  const previewVideo = isBundle
+    ? null
+    : source.previewVideo ?? lessons.find((l) => l.preview && l.video && l.video.id !== video?.id)?.video ?? null
+  const previewSeconds = isBundle
+    ? 0
+    : source.previewSeconds !== undefined && source.previewSeconds !== null && source.previewSeconds !== ''
       ? Math.max(0, Math.floor(Number(source.previewSeconds) || 0))
       : parseSecs(source.previewLength) || (previewVideo?.duration ? Math.floor(Number(previewVideo.duration)) : 0)
-  const timeline = Array.isArray(source.timeline) && source.timeline.length
-    ? source.timeline.map((ch) => ({
-        id: ch.id || newId('ch'),
-        timestamp: ch.timestamp ?? '',
-        title: ch.title ?? '',
-        description: ch.description ?? '',
-      }))
-    : legacyLessonsToTimeline(lessons)
+  const timeline = isBundle
+    ? []
+    : Array.isArray(source.timeline) && source.timeline.length
+      ? source.timeline.map((ch) => ({
+          id: ch.id || newId('ch'),
+          timestamp: ch.timestamp ?? '',
+          title: ch.title ?? '',
+          description: ch.description ?? '',
+        }))
+      : legacyLessonsToTimeline(lessons)
   return {
+    kind: isBundle ? 'bundle' : 'class',
+    bundleClassIds: isBundle && Array.isArray(source.bundleClassIds) ? [...source.bundleClassIds] : [],
     title: source.title,
     subtitle: source.subtitle ?? '',
-    practiceName: source.practiceName,
+    practiceName: source.practiceName || (isBundle ? 'All practices' : PRACTICES[0]),
     level: source.level,
     duration: source.duration ?? '',
     price: source.priceValue ? String(source.priceValue) : '',
@@ -128,31 +136,35 @@ const lines = (text) =>
     .map((line) => line.trim())
     .filter(Boolean)
 
-function fromForm(form) {
+function fromForm(form, isBundle = false) {
   const totalSeconds = form.video?.duration || 0
-  const previewSeconds = Math.max(0, Math.floor(Number(form.previewSeconds) || 0))
+  const previewSeconds = isBundle ? 0 : Math.max(0, Math.floor(Number(form.previewSeconds) || 0))
   return {
+    kind: isBundle ? 'bundle' : 'class',
+    bundleClassIds: isBundle ? [...new Set(form.bundleClassIds || [])] : [],
     title: form.title.trim(),
     subtitle: form.subtitle.trim(),
     practiceName: form.practiceName,
     level: form.level,
-    duration: form.duration.trim() || (totalSeconds ? `${Math.max(1, Math.round(totalSeconds / 60))} min` : ''),
+    duration: form.duration.trim() || (!isBundle && totalSeconds ? `${Math.max(1, Math.round(totalSeconds / 60))} min` : ''),
     priceValue: Number(form.price) || 0,
     originalValue: Number(form.was) || 0,
     status: form.status,
     imageId: form.imageId,
-    video: form.video,
+    video: isBundle ? null : form.video,
     previewVideo: null,
     previewSeconds,
-    previewLength: formatPreviewLabel(previewSeconds),
-    timeline: form.timeline
-      .map((ch) => ({
-        id: ch.id,
-        timestamp: ch.timestamp.trim(),
-        title: ch.title.trim(),
-        description: ch.description.trim(),
-      }))
-      .filter((ch) => ch.timestamp || ch.title || ch.description),
+    previewLength: isBundle ? '' : formatPreviewLabel(previewSeconds),
+    timeline: isBundle
+      ? []
+      : form.timeline
+          .map((ch) => ({
+            id: ch.id,
+            timestamp: ch.timestamp.trim(),
+            title: ch.title.trim(),
+            description: ch.description.trim(),
+          }))
+          .filter((ch) => ch.timestamp || ch.title || ch.description),
     lessons: [],
     overview: form.about
       .split(/\n\s*\n/)
@@ -165,8 +177,18 @@ function fromForm(form) {
   }
 }
 
-// What a class needs before it can go on sale
-function readiness(form) {
+// What a class or bundle needs before it can go on sale
+function readiness(form, isBundle, allClasses = []) {
+  if (isBundle) {
+    const selected = (form.bundleClassIds || []).map((cid) => allClasses.find((c) => c.id === cid)).filter(Boolean)
+    const allReady = selected.length >= 2 && selected.every((c) => c.status === 'Published' && classHasVideo(c, allClasses))
+    return [
+      ['A title', Boolean(form.title.trim())],
+      ['At least 2 published classes with videos', allReady],
+      ['A bundle price', Number(form.price) > 0],
+      ['A cover photo', Boolean(form.imageId)],
+    ]
+  }
   return [
     ['A title', Boolean(form.title.trim())],
     ['A price', Number(form.price) > 0],
@@ -197,8 +219,8 @@ const iconButton =
 export default function ClassEditor() {
   const { id } = useParams()
   const { data } = useAdminData()
-  // A mistyped address should not open an empty form, so anything but "new" must be a real class.
-  if (id !== 'new' && !data.classes.some((c) => c.id === id)) return <NotFound />
+  // A mistyped address should not open an empty form, so anything other than "new" / "new-bundle" must be a real record.
+  if (id !== 'new' && id !== 'new-bundle' && !data.classes.some((c) => c.id === id)) return <NotFound />
   return <Editor key={id} id={id} />
 }
 
@@ -206,16 +228,18 @@ function Editor({ id }) {
   const { data, add, patch, remove, log } = useAdminData()
   const navigate = useNavigate()
   const location = useLocation()
-  const isNew = id === 'new'
+  const isNew = id === 'new' || id === 'new-bundle'
   const saved = isNew ? null : data.classes.find((c) => c.id === id)
-  useAdminTitle(isNew ? 'New class' : saved.title)
+  const isBundle = id === 'new-bundle' || saved?.kind === 'bundle'
+  useAdminTitle(isNew ? (isBundle ? 'New bundle' : 'New class') : saved.title)
 
-  const [form, setForm] = useState(() => toForm(saved ?? BLANK))
+  const [form, setForm] = useState(() => toForm(saved ?? { ...BLANK, ...(isBundle ? { kind: 'bundle', practiceName: 'All practices' } : {}) }, isBundle))
   const [notice, setNotice] = useState(location.state?.notice ?? null)
   const [busy, setBusy] = useState({})
   const [confirmDelete, setConfirmDelete] = useState(false)
 
-  const dirty = JSON.stringify(fromForm(form)) !== JSON.stringify(fromForm(toForm(saved ?? BLANK)))
+  const baseline = fromForm(toForm(saved ?? { ...BLANK, ...(isBundle ? { kind: 'bundle', practiceName: 'All practices' } : {}) }, isBundle), isBundle)
+  const dirty = JSON.stringify(fromForm(form, isBundle)) !== JSON.stringify(baseline)
   const uploading = Object.values(busy).some(Boolean)
 
   // Closing the tab with unsaved changes or an upload running asks first
@@ -244,25 +268,44 @@ function Editor({ id }) {
       return next
     })
 
+  const availableClasses = data.classes.filter((c) => c.kind !== 'bundle' && c.id !== id)
+  const selectedBundleClasses = (form.bundleClassIds || []).map((cid) => availableClasses.find((c) => c.id === cid)).filter(Boolean)
+  const bundleIndividualSum = selectedBundleClasses.reduce((sum, c) => sum + (Number(c.priceValue) || 0), 0)
   const price = Number(form.price) || 0
   const was = Number(form.was) || 0
   const off = was > price && price > 0 ? Math.round((1 - price / was) * 100) : 0
-  const checks = readiness(form)
+  const checks = readiness(form, isBundle, data.classes)
   const ready = checks.every(([, ok]) => ok)
   const videoSeconds = form.video?.duration || 0
-  const slug = isNew ? slugify(form.title || 'new-class', ['new', ...data.classes.map((c) => c.id)]) : id
+  const slug = isNew ? slugify(form.title || (isBundle ? 'new-bundle' : 'new-class'), ['new', 'new-bundle', ...data.classes.map((c) => c.id)]) : id
+
+  const toggleBundleClass = (cid) => {
+    setForm((current) => {
+      const prevIds = current.bundleClassIds || []
+      const nextIds = prevIds.includes(cid) ? prevIds.filter((x) => x !== cid) : [...prevIds, cid]
+      const prevSum = prevIds
+        .map((idItem) => availableClasses.find((c) => c.id === idItem)?.priceValue || 0)
+        .reduce((a, b) => a + b, 0)
+      const nextSum = nextIds
+        .map((idItem) => availableClasses.find((c) => c.id === idItem)?.priceValue || 0)
+        .reduce((a, b) => a + b, 0)
+      const autoWas = !current.was || Number(current.was) === prevSum ? (nextSum ? String(nextSum) : '') : current.was
+      return { ...current, bundleClassIds: nextIds, was: autoWas }
+    })
+    setNotice(null)
+  }
 
   const save = (event) => {
     event.preventDefault()
     if (!form.title.trim()) {
-      setNotice({ tone: 'warn', text: 'Give the class a title before saving.' })
+      setNotice({ tone: 'warn', text: `Give the ${isBundle ? 'bundle' : 'class'} a title before saving.` })
       return
     }
     if (uploading) {
       setNotice({ tone: 'warn', text: 'A video is still uploading. Save once it has finished.' })
       return
     }
-    let record = fromForm(form)
+    let record = fromForm(form, isBundle)
     let message = 'Saved.'
     if (record.status === 'Published' && !ready) {
       record = { ...record, status: 'Draft' }
@@ -274,12 +317,12 @@ function Editor({ id }) {
     if (isNew) {
       const newClass = { ...record, id: slug, sold: 0, revenue: 0 }
       add('classes', newClass, { atEnd: true })
-      log(`Added the class "${record.title}"`)
+      log(`Added the ${isBundle ? 'bundle' : 'class'} "${record.title}"`)
       navigate(`/admin/classes/${slug}`, { replace: true, state: { notice: { tone: message === 'Saved.' ? 'moss' : 'warn', text: message } } })
       return
     }
     patch('classes', id, record)
-    log(`Saved the class "${record.title}"${record.status !== saved.status ? `, now ${record.status.toLowerCase()}` : ''}`)
+    log(`Saved the ${isBundle ? 'bundle' : 'class'} "${record.title}"${record.status !== saved.status ? `, now ${record.status.toLowerCase()}` : ''}`)
     setNotice({ tone: message === 'Saved.' ? 'moss' : 'warn', text: message === 'Saved.' ? 'Saved. Your changes are kept.' : message })
   }
 
@@ -289,7 +332,7 @@ function Editor({ id }) {
       return
     }
     remove('classes', id)
-    log(`Deleted the class "${saved.title}"`)
+    log(`Deleted the ${isBundle ? 'bundle' : 'class'} "${saved.title}"`)
     navigate('/admin/classes')
   }
 
@@ -302,14 +345,15 @@ function Editor({ id }) {
             Recorded classes
           </Link>
           <h1 className="mt-1 flex flex-wrap items-center gap-3 font-display text-[clamp(1.75rem,3vw,2.125rem)] leading-tight font-normal">
-            {form.title || 'New class'}
+            {form.title || (isBundle ? 'New bundle' : 'New class')}
+            {isBundle ? <Tag tone="moss">Bundle</Tag> : null}
             <Tag>{form.status}</Tag>
             {dirty ? <Tag tone="sand">Unsaved changes</Tag> : null}
           </h1>
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
           <SampleNote />
-          {!isNew && saved?.status === 'Published' && saved?.video?.bunnyVideoId ? (
+          {!isNew && saved?.status === 'Published' && classHasVideo(saved, data.classes) ? (
             <a href={`/classes/${id}`} target="_blank" rel="noreferrer" className={button.outline}>
               See it on the site
               <ArrowSquareOutIcon size={15} aria-hidden="true" />
@@ -345,7 +389,7 @@ function Editor({ id }) {
                   Practice
                 </label>
                 <AdminSelect id="class-practice" value={form.practiceName} onChange={set('practiceName')} className="h-11">
-                  {PRACTICES.map((p) => (
+                  {(isBundle ? ['All practices', ...PRACTICES] : PRACTICES).map((p) => (
                     <option key={p}>{p}</option>
                   ))}
                 </AdminSelect>
@@ -362,49 +406,115 @@ function Editor({ id }) {
               </div>
               <div className="flex flex-col gap-2">
                 <label htmlFor="class-length" className={label}>
-                  Length
+                  {isBundle ? 'Total length' : 'Length'}
                 </label>
                 <input
                   id="class-length"
                   value={form.duration}
                   onChange={set('duration')}
-                  placeholder={videoSeconds ? `${Math.max(1, Math.round(videoSeconds / 60))} min` : '45 min'}
+                  placeholder={isBundle ? '3 hrs total' : videoSeconds ? `${Math.max(1, Math.round(videoSeconds / 60))} min` : '45 min'}
                   className={`${field} h-11`}
                 />
               </div>
             </div>
           </Section>
 
-          <Section title="About this class" hint="Leave a blank line between paragraphs.">
+          <Section title={isBundle ? 'About this bundle' : 'About this class'} hint="Leave a blank line between paragraphs.">
             <label htmlFor="class-about" className="sr-only">
-              About this class
+              {isBundle ? 'About this bundle' : 'About this class'}
             </label>
             <AutoTextarea id="class-about" minRows={5} value={form.about} onChange={set('about')} />
           </Section>
 
-          <Section
-            title="Class video"
-            hint="Upload one full class recording or choose it from your Bunny library. Visitors can watch the preview timer below; buyers unlock the full recording."
-          >
-            <LessonVideo
-              video={form.video}
-              lessonName={form.title || 'this class'}
-              onBusy={(on) => setBusy((current) => ({ ...current, main: on }))}
-              onChange={(video) => {
-                setForm((current) => ({
-                  ...current,
-                  video,
-                  duration: current.duration || (video?.duration ? `${Math.max(1, Math.round(video.duration / 60))} min` : ''),
-                }))
-                setNotice(null)
-              }}
-            />
-          </Section>
+          {isBundle ? (
+            <Section
+              title="Included classes"
+              hint="Choose 2 or more existing recorded classes. Buying the bundle unlocks all selected classes in the student's library."
+            >
+              {availableClasses.length === 0 ? (
+                <p className="text-[0.875rem] text-soma-clay-deep">
+                  No recorded classes exist yet. Add individual classes first, then combine them into a bundle.
+                </p>
+              ) : (
+                <ul className="flex flex-col gap-2.5">
+                  {availableClasses.map((item) => {
+                    const checked = (form.bundleClassIds || []).includes(item.id)
+                    const hasVideo = classHasVideo(item, data.classes)
+                    return (
+                      <li key={item.id}>
+                        <label
+                          className={`flex cursor-pointer items-center gap-3 rounded-[2px] border p-3 transition-colors ${
+                            checked ? 'border-soma-moss bg-soma-linen/70' : 'border-[#E4DCCF] bg-soma-paper hover:border-[#C9BFB0]'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleBundleClass(item.id)}
+                            className="h-4 w-4 shrink-0 accent-soma-moss"
+                          />
+                          <div className="h-12 w-16 shrink-0 overflow-hidden bg-soma-linen">
+                            <AdminPhoto photo={findPhoto(data, item.imageId)} alt="" sizes="80px" className="photo h-full w-full" />
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-[0.9375rem] font-medium text-soma-ink">{item.title}</p>
+                            <p className="text-[0.75rem] text-soma-clay-deep">
+                              {[item.practiceName, item.duration, item.priceValue ? rupees(item.priceValue) : 'No price'].filter(Boolean).join(' / ')}
+                            </p>
+                          </div>
+                          <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                            <Tag>{item.status}</Tag>
+                            {!hasVideo ? <Tag tone="warn">No video</Tag> : null}
+                          </div>
+                        </label>
+                      </li>
+                    )
+                  })}
+                </ul>
+              )}
+              {selectedBundleClasses.length ? (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-[2px] border border-[#E4DCCF] bg-soma-paper px-3.5 py-2.5 text-[0.8125rem]">
+                  <span>
+                    <strong>{selectedBundleClasses.length}</strong> {selectedBundleClasses.length === 1 ? 'class' : 'classes'} selected, combined price{' '}
+                    <strong className="tabular-nums">{rupees(bundleIndividualSum)}</strong>
+                  </span>
+                  {bundleIndividualSum > 0 && form.was !== String(bundleIndividualSum) ? (
+                    <button
+                      type="button"
+                      onClick={() => update('was', String(bundleIndividualSum))}
+                      className="cursor-pointer font-semibold text-soma-moss underline underline-offset-2"
+                    >
+                      Use {rupees(bundleIndividualSum)} as Was price
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
+            </Section>
+          ) : (
+            <>
+              <Section
+                title="Class video"
+                hint="Upload one full class recording or choose it from your Bunny library. Visitors can watch the preview timer below; buyers unlock the full recording."
+              >
+                <LessonVideo
+                  video={form.video}
+                  lessonName={form.title || 'this class'}
+                  onBusy={(on) => setBusy((current) => ({ ...current, main: on }))}
+                  onChange={(video) => {
+                    setForm((current) => ({
+                      ...current,
+                      video,
+                      duration: current.duration || (video?.duration ? `${Math.max(1, Math.round(video.duration / 60))} min` : ''),
+                    }))
+                    setNotice(null)
+                  }}
+                />
+              </Section>
 
-          <Section
-            title="Free preview timer"
-            hint="Set how long visitors can preview this same video before playback stops and asks them to purchase."
-          >
+              <Section
+                title="Free preview timer"
+                hint="Set how long visitors can preview this same video before playback stops and asks them to purchase."
+              >
             <div className="flex flex-wrap gap-2">
               {PREVIEW_PRESETS.map(([labelText, secs]) => {
                 const active = form.previewSeconds === secs
@@ -567,6 +677,8 @@ function Editor({ id }) {
               Add timestamp
             </button>
           </Section>
+            </>
+          )}
 
         </div>
 

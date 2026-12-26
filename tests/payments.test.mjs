@@ -13,7 +13,7 @@ process.env.SMTP_PASS = ''
 process.env.NODE_ENV = 'test'
 delete process.env.VERCEL
 
-const { handleVerifyPaymentOrder } = await import('../backend/services/handlers.js')
+const { handleVerifyPaymentOrder, handleResendOrderReceipt } = await import('../backend/services/handlers.js')
 
 const sign = (orderId, paymentId) =>
   crypto.createHmac('sha256', process.env.RAZORPAY_KEY_SECRET).update(`${orderId}|${paymentId}`).digest('hex')
@@ -63,5 +63,11 @@ describe('payment confirmation', () => {
     } finally {
       globalThis.fetch = realFetch
     }
+  })
+
+  test('resending order access refuses unpaid orders and missing email config', async () => {
+    assert.equal((await handleResendOrderReceipt(null)).status, 404)
+    assert.equal((await handleResendOrderReceipt({ id: 'SOMA_1', status: 'Failed', email: 'a@example.com' })).status, 400)
+    assert.equal((await handleResendOrderReceipt({ id: 'SOMA_2', status: 'Paid', email: 'a@example.com' })).status, 503)
   })
 })

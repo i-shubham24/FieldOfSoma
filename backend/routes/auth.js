@@ -17,8 +17,8 @@ const codeLimiter = createRateLimiter({ bucket: 'auth_code', maxRequests: 10, wi
 // PAUSED (Dec 2026): sign-in is email + password only until SMTP is set up on Vercel.
 // To bring the emailed 6-digit code back, delete the line below and uncomment the one after it.
 // Everything else (sending the code, /auth/verify-code, the code screen) is still in place.
-const emailCodeOn = () => false
-// const emailCodeOn = () => process.env.ADMIN_EMAIL_CODE !== 'off' && smtpConfigured()
+export const emailCodeOn = () => false
+// export const emailCodeOn = () => process.env.ADMIN_EMAIL_CODE !== 'off' && smtpConfigured()
 
 export default async function authRoutes(fastify) {
   fastify.post('/auth/login', { preHandler: loginLimiter }, async (request, reply) => {

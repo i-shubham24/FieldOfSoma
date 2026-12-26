@@ -10,6 +10,7 @@ const SMTP_PORT = Number(process.env.SMTP_PORT) || 465
 const SMTP_SECURE = process.env.SMTP_SECURE ? process.env.SMTP_SECURE === 'true' : SMTP_PORT === 465
 const SMTP_USER = process.env.SMTP_USER || ''
 const SMTP_PASS = process.env.SMTP_PASS || ''
+const FROM_EMAIL = process.env.SMTP_FROM || SMTP_USER
 const NOTIFY_EMAIL = process.env.NOTIFY_EMAIL || SMTP_USER || 'kirtiverma.kv@gmail.com'
 const FROM_NAME = process.env.FROM_NAME || 'Field of Soma'
 
@@ -118,7 +119,7 @@ ${message || 'No written message attached.'}
   `.trim()
 
   return transporter.sendMail({
-    from: `"${FROM_NAME}" <${SMTP_USER}>`,
+    from: `"${FROM_NAME}" <${FROM_EMAIL}>`,
     to: NOTIFY_EMAIL,
     replyTo,
     subject: inquirySubject,
@@ -134,7 +135,7 @@ export async function sendConfirmationEmail({ to, name, subject, bodyHtml }) {
   const transporter = createTransporter()
 
   return transporter.sendMail({
-    from: `"${FROM_NAME}" <${SMTP_USER}>`,
+    from: `"${FROM_NAME}" <${FROM_EMAIL}>`,
     to,
     subject: subject || `Thank you for reaching out to ${FROM_NAME}`,
     html: bodyHtml || `<p>Dear ${name || 'Friend'},</p><p>Thank you for getting in touch. Kirti has received your message and will reply soon.</p>`,
@@ -169,7 +170,7 @@ export async function sendSimpleEmail({ to, subject, heading, paragraphs = [], r
     .trim()
 
   return transporter.sendMail({
-    from: `"${FROM_NAME}" <${SMTP_USER}>`,
+    from: `"${FROM_NAME}" <${FROM_EMAIL}>`,
     to: oneLine(to),
     ...(replyTo ? { replyTo: oneLine(replyTo) } : {}),
     subject: oneLine(subject),

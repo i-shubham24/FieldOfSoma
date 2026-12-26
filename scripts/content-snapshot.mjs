@@ -37,7 +37,8 @@ const sameText = (a, b) => String(a || '').replace(/\s+/g, ' ').trim() === Strin
 
 const settingsDoc = (await getCollection('settings').findOne({ _id: 'singleton' })) || {}
 
-const classes = (await all('classes', { status: 'Published' })).filter(hasPublishedBunnyVideo).map(toPublicClassDoc)
+const rawClasses = await all('classes', { status: 'Published' })
+const classes = rawClasses.filter((doc) => hasPublishedBunnyVideo(doc, rawClasses)).map(toPublicClassDoc)
 const writing = await all('writing', { status: 'Published' }, { date: -1 })
 // A student's words appear only with their permission (the built-in demo excepted)
 const testimonials = (await all('testimonials')).filter((t) => t.sample !== false || t.permission)
@@ -59,7 +60,10 @@ const live = {
   reviews,
   photos,
   profile: settingsDoc.profile || null,
-  settings: { bookingUrl: settingsDoc.settings?.bookingUrl || '' },
+  settings: {
+    bookingUrl: settingsDoc.settings?.bookingUrl || '',
+    practiceAudio: settingsDoc.settings?.practiceAudio || null,
+  },
   policies: Object.keys(policies).length ? policies : null,
   policiesUpdated: Object.keys(policies).length ? settingsDoc.settings?.policiesUpdated || '' : '',
 }

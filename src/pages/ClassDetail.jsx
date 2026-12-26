@@ -60,10 +60,11 @@ function BuyBox({ course, owned, onPreview, onPlay }) {
   const price = priceValue(course.price)
   const original = priceValue(course.originalPrice)
   const off = original > price ? Math.round((1 - price / original) * 100) : 0
+  const isBundle = course.kind === 'bundle'
 
   return (
     <div className="border border-soma-sand bg-soma-paper p-6 shadow-sm sm:p-8">
-      {owned || course.hasPreview ? (
+      {!isBundle && (owned || course.hasPreview) ? (
         <button
           type="button"
           onClick={owned ? onPlay : onPreview}
@@ -102,7 +103,7 @@ function BuyBox({ course, owned, onPreview, onPlay }) {
         {owned ? (
           <p className="flex items-center gap-2 border border-soma-moss/30 bg-soma-linen/60 px-3.5 py-2 text-xs font-medium text-soma-moss">
             <CheckIcon size={14} weight="bold" aria-hidden="true" />
-            <span>In My Videos</span>
+            <span>{isBundle ? 'All classes unlocked in My Videos' : 'In My Videos'}</span>
           </p>
         ) : (
           <p className="flex flex-wrap items-baseline gap-3">
@@ -119,9 +120,15 @@ function BuyBox({ course, owned, onPreview, onPlay }) {
 
       <div className="mt-6 space-y-3">
         {owned ? (
-          <button type="button" onClick={onPlay} className={solid}>
-            Play the class
-          </button>
+          isBundle ? (
+            <Link to="/classes?tab=my-videos" className={solid}>
+              Go to My Videos
+            </Link>
+          ) : (
+            <button type="button" onClick={onPlay} className={solid}>
+              Play the class
+            </button>
+          )
         ) : (
           <>
             {inCart ? (
@@ -174,12 +181,17 @@ export default function ClassDetail() {
   useLiveClasses(classes)
   const { id } = useParams()
   const course = classes.items.find((item) => item.id === id)
-  const { isPurchased } = usePurchasedClasses()
-  const timeline = course ? timelineFor(course) : []
-  const hasChapters = Boolean(course?.timeline?.length || course?.curriculum?.length)
+  const { isPurchased, isOwned } = usePurchasedClasses()
+  const isBundle = course?.kind === 'bundle'
+  const includedClasses = isBundle
+    ? (course.bundleClassIds || []).map((cid) => classes.items.find((item) => item.id === cid)).filter(Boolean)
+    : []
+  const timeline = course && !isBundle ? timelineFor(course) : []
+  const hasChapters = Boolean(!isBundle && (course?.timeline?.length || course?.curriculum?.length))
   const partCountLabel = hasChapters ? `${timeline.length} moments` : ''
   const [showPreview, setShowPreview] = useState(false)
   const [showFull, setShowFull] = useState(false)
+  const [playingChild, setPlayingChild] = useState(null)
 
   useTitle({
     ...(course ? classSeo(course) : { title: 'Class not found' }),
@@ -203,7 +215,7 @@ export default function ClassDetail() {
 
   if (!course) return <NotFound />
 
-  const owned = isPurchased(course.id)
+  const owned = isOwned(course)
 
   return (
     <>
@@ -221,7 +233,9 @@ export default function ClassDetail() {
             <div className="mt-8 grid items-start gap-12 lg:grid-cols-12 lg:gap-14">
               <div className="lg:col-span-7">
                 <p className="flex items-center gap-3 text-xs text-soma-clay-deep">
-                  <span className="font-display text-sm text-soma-moss italic">{course.practiceName}</span>
+                  <span className="font-display text-sm text-soma-moss italic">
+                    {isBundle ? `Bundle (${includedClasses.length} classes)` : course.practiceName}
+                  </span>
                   <span aria-hidden="true">/</span>
                   <span>{course.level}</span>
                 </p>
@@ -259,6 +273,53 @@ export default function ClassDetail() {
                           <span>{line}</span>
                         </li>
                       ))}
+                    </ul>
+                  </div>
+                ) : null}
+
+                {isBundle && includedClasses.length ? (
+                  <div className="mt-14">
+                    <div className="flex items-baseline justify-between gap-4 border-b border-soma-sand pb-4">
+                      <h2 className="text-heading">Included in this bundle</h2>
+                      <span className="text-xs text-soma-clay-deep tabular-nums">
+                        {includedClasses.length} {includedClasses.length === 1 ? 'class' : 'classes'}
+                      </span>
+                    </div>
+                    <ul className="divide-y divide-soma-sand/70 border-b border-soma-sand/70">
+                      {includedClasses.map((child) => {
+                        const childOwned = isPurchased(child.id)
+                        return (
+                          <li key={child.id} className="flex flex-wrap items-center gap-4 py-4">
+                            <Link to={`/classes/${child.id}`} className="block h-16 w-24 shrink-0 overflow-hidden bg-soma-sand" tabIndex={-1}>
+                              <img src={child.image?.src} alt="" className="photo h-full w-full object-cover" />
+                            </Link>
+                            <div className="min-w-0 flex-1">
+                              <Link to={`/classes/${child.id}`} className="font-display text-lg text-soma-ink hover:text-soma-moss">
+                                {child.title}
+                              </Link>
+                              <p className="mt-0.5 text-xs text-soma-clay-deep">
+                                {[child.practiceName, child.duration, child.price].filter(Boolean).join(' / ')}
+                              </p>
+                            </div>
+                            {childOwned ? (
+                              <button
+                                type="button"
+                                onClick={() => setPlayingChild(child)}
+                                className="min-h-9 cursor-pointer bg-soma-moss px-4 text-xs font-medium text-soma-paper hover:bg-soma-moss-light"
+                              >
+                                Play
+                              </button>
+                            ) : (
+                              <Link
+                                to={`/classes/${child.id}`}
+                                className="text-xs font-medium text-soma-moss underline underline-offset-4 hover:text-soma-ink"
+                              >
+                                View class
+                              </Link>
+                            )}
+                          </li>
+                        )
+                      })}
                     </ul>
                   </div>
                 ) : null}
@@ -313,7 +374,7 @@ export default function ClassDetail() {
 
                 {course.overview?.length ? (
                   <div className="mt-14">
-                    <h2 className="text-heading">About this class</h2>
+                    <h2 className="text-heading">{isBundle ? 'About this bundle' : 'About this class'}</h2>
                     <div className="mt-4 space-y-4 text-lede leading-relaxed font-light text-soma-ink/85">
                       {course.overview.map((paragraph) => (
                         <p key={paragraph}>{paragraph}</p>
@@ -362,6 +423,9 @@ export default function ClassDetail() {
       </AnimatePresence>
       <AnimatePresence>
         {showFull ? <FullVideoPlayerModal course={course} onClose={() => setShowFull(false)} /> : null}
+      </AnimatePresence>
+      <AnimatePresence>
+        {playingChild ? <FullVideoPlayerModal course={playingChild} onClose={() => setPlayingChild(null)} /> : null}
       </AnimatePresence>
     </>
   )

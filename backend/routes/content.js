@@ -2,23 +2,26 @@
 // emails or the admin's notes.
 import { ensureDb, getCollection } from '../config/db.js'
 import { createRateLimiter } from '../middleware/rateLimit.js'
-import { hasPublishedBunnyVideo, toPublicClassDoc } from '../services/records.js'
+import { hasPublishedBunnyVideo, toPublicClassDoc, todayKolkataIso } from '../services/records.js'
 
 const reviewLimiter = createRateLimiter({ bucket: 'reviews', maxRequests: 3, windowMs: 3_600_000 })
 
 const cacheFor = (reply, seconds) => reply.header('Cache-Control', `public, s-maxage=${seconds}, stale-while-revalidate=600`)
+
+async function photoMapFor(docs = []) {
+  const imageIds = docs.map((d) => d?.imageId).filter(Boolean)
+  if (!imageIds.length) return new Map()
+  const uploaded = (await getCollection('photos')?.find({ id: { $in: imageIds } }, { projection: { _id: 0, id: 1, src: 1, alt: 1 } }).toArray()) || []
+  return new Map(uploaded.filter((p) => p.src).map((p) => [p.id, { src: p.src, alt: p.alt || '' }]))
+}
 
 export default async function contentRoutes(fastify) {
   fastify.get('/classes', async (request, reply) => {
     await ensureDb()
     cacheFor(reply, 60)
     const items = (await getCollection('classes')?.find({ status: 'Published' }, { projection: { _id: 0, sold: 0, revenue: 0 } }).toArray()) || []
-    const visible = items.filter(hasPublishedBunnyVideo)
-    const imageIds = visible.map((c) => c.imageId).filter(Boolean)
-    const uploadedPhotos = imageIds.length
-      ? (await getCollection('photos')?.find({ id: { $in: imageIds } }, { projection: { _id: 0, id: 1, src: 1, alt: 1 } }).toArray()) || []
-      : []
-    const photoMap = new Map(uploadedPhotos.filter((p) => p.src).map((p) => [p.id, { src: p.src, alt: p.alt || '' }]))
+    const visible = items.filter((doc) => hasPublishedBunnyVideo(doc, items))
+    const photoMap = await photoMapFor(visible)
     // Only show classes uploaded/linked via Bunny; video GUIDs stay private on the server
     return visible.map((doc) => ({
       ...toPublicClassDoc(doc),
@@ -29,7 +32,12 @@ export default async function contentRoutes(fastify) {
   fastify.get('/writing', async (request, reply) => {
     await ensureDb()
     cacheFor(reply, 60)
-    return (await getCollection('writing')?.find({ status: 'Published' }, { projection: { _id: 0 } }).sort({ date: -1 }).toArray()) || []
+    const items = (await getCollection('writing')?.find({ status: 'Published' }, { projection: { _id: 0 } }).sort({ date: -1 }).toArray()) || []
+    const photoMap = await photoMapFor(items)
+    return items.map((doc) => ({
+      ...doc,
+      ...(doc.imageId && photoMap.has(doc.imageId) ? { image: photoMap.get(doc.imageId) } : {}),
+    }))
   })
 
   fastify.get('/writing/:id', async (request, reply) => {
@@ -40,7 +48,11 @@ export default async function contentRoutes(fastify) {
       return { ok: false, error: 'Not found.' }
     }
     cacheFor(reply, 60)
-    return item
+    const photoMap = await photoMapFor([item])
+    return {
+      ...item,
+      ...(item.imageId && photoMap.has(item.imageId) ? { image: photoMap.get(item.imageId) } : {}),
+    }
   })
 
   fastify.get('/reviews', async (request, reply) => {
@@ -87,13 +99,37 @@ export default async function contentRoutes(fastify) {
     return { ok: true }
   })
 
+  // Public schedule: recurring weekly classes plus upcoming dated live/group sessions
+  fastify.get('/schedule', async (request, reply) => {
+    await ensureDb()
+    cacheFor(reply, 60)
+    const rows = (await getCollection('schedule')?.find({ onSite: { $ne: false } }, { projection: { _id: 0 } }).toArray()) || []
+    const today = todayKolkataIso()
+    return rows
+      .filter((row) => !(row.kind === 'date' || row.date) || String(row.date || '') >= today)
+      .map(({ id, kind = 'weekly', date = '', day = '', time = '', endTime = '', title = '', practice = '', sessionType = 'Group', format = '', where = '', notes = '' }) => ({
+        id,
+        kind: kind === 'date' || date ? 'date' : 'weekly',
+        date,
+        day,
+        time,
+        endTime,
+        title,
+        practice,
+        sessionType,
+        format,
+        where,
+        notes,
+      }))
+  })
+
   // Profile and the public parts of settings only
   fastify.get('/settings', async (request, reply) => {
     await ensureDb()
     cacheFor(reply, 300)
     const doc = await getCollection('settings')?.findOne({ _id: 'singleton' })
     if (!doc) return { profile: null, settings: null }
-    const { bookingUrl = '', policies = null, policiesUpdated = '' } = doc.settings || {}
-    return { profile: doc.profile ?? null, settings: { bookingUrl, policies, policiesUpdated } }
+    const { bookingUrl = '', policies = null, policiesUpdated = '', practiceAudio = null } = doc.settings || {}
+    return { profile: doc.profile ?? null, settings: { bookingUrl, policies, policiesUpdated, practiceAudio } }
   })
 }

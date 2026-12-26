@@ -2,6 +2,7 @@ import { about } from '../content/about.js'
 import { articles as siteArticles } from '../content/articles.js'
 import { calendar } from '../content/calendar.js'
 import { sampleClassItems } from '../content/classes.js'
+import { practices as sitePractices } from '../content/practices.js'
 import { voices } from '../content/home.js'
 import { images } from '../content/images.js'
 import { site } from '../content/site.js'
@@ -343,10 +344,24 @@ export const DEFAULT_POLICIES = {
     'All recorded video classes, audio lessons, and written materials are the intellectual property of Kirti Verma and are licensed solely for your personal practice. Access is personal to you and may not be shared, reproduced, or broadcast. Somatic education and movement therapies are educational practices designed to foster body awareness and ease tension; they do not replace medical diagnosis, physical therapy, or mental healthcare. Always honour your physical comfort and move within your pain-free range.',
 }
 
+const defaultPracticeAudio = Object.fromEntries(
+  sitePractices.items
+    .filter((item) => item.audioCue)
+    .map((item) => [
+      item.id,
+      {
+        src: item.audioCue.src || '',
+        transcript: item.audioCue.transcript || '',
+        duration: item.audioCue.duration || 45,
+      },
+    ]),
+)
+
 const settings = {
   bookingUrl: '',
   notifyEmail: ADMIN_EMAIL,
   notify: { messages: true, orders: true, reviews: true },
+  practiceAudio: defaultPracticeAudio,
   policies: DEFAULT_POLICIES,
   policiesUpdated: '2026-10-25',
 }

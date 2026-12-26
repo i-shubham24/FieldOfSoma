@@ -168,6 +168,29 @@ export function useAccount() {
   return state
 }
 
+export function isItemOwned(item, purchases = []) {
+  if (!item) return false
+  if (purchases.includes(item.id)) return true
+  if (item.kind === 'bundle' && Array.isArray(item.bundleClassIds) && item.bundleClassIds.length > 0) {
+    return item.bundleClassIds.every((cid) => purchases.includes(cid))
+  }
+  return false
+}
+
+export function expandSelectedClassIds(ids = [], items = []) {
+  const byId = new Map(items.map((item) => [item.id, item]))
+  const out = new Set()
+  for (const id of ids) {
+    const item = byId.get(id)
+    if (item?.kind === 'bundle' && Array.isArray(item.bundleClassIds) && item.bundleClassIds.length) {
+      for (const childId of item.bundleClassIds) out.add(childId)
+    } else {
+      out.add(id)
+    }
+  }
+  return [...out]
+}
+
 export function usePurchasedClasses() {
   const [purchases, setPurchases] = useState(getPurchasedClasses)
 
@@ -187,5 +210,6 @@ export function usePurchasedClasses() {
   return {
     purchases,
     isPurchased: (id) => purchases.includes(id),
+    isOwned: (item) => isItemOwned(item, purchases),
   }
 }

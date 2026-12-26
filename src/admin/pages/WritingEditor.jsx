@@ -4,7 +4,6 @@ import { ArrowLeftIcon } from '@phosphor-icons/react/dist/csr/ArrowLeft'
 import { ArrowSquareOutIcon } from '@phosphor-icons/react/dist/csr/ArrowSquareOut'
 import { CheckCircleIcon } from '@phosphor-icons/react/dist/csr/CheckCircle'
 import { CircleIcon } from '@phosphor-icons/react/dist/csr/Circle'
-import { articles as siteArticles } from '../../content/articles'
 import PhotoPicker from '../PhotoPicker'
 import SearchPreview from '../SearchPreview'
 import { fieldNotesCount } from '../stats'
@@ -16,7 +15,6 @@ import NotFound from './NotFound'
 import { readingTime, wordCount } from './WritingList'
 
 const BASE_TOPICS = ['Somatics', 'Tai Chi', 'Creative Movement', 'Rest', 'News']
-const ON_SITE = new Set([siteArticles.featured, ...siteArticles.list].map((a) => a.id))
 
 const BLANK = {
   title: '',
@@ -194,7 +192,7 @@ function Editor({ id }) {
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
           <SampleNote />
-          {!isNew && ON_SITE.has(id) ? (
+          {!isNew && saved?.status === 'Published' ? (
             <a href={`/articles/${id}`} target="_blank" rel="noreferrer" className={button.outline}>
               See it on the site
               <ArrowSquareOutIcon size={15} aria-hidden="true" />

@@ -68,6 +68,9 @@ describe('without data', () => {
   test('health answers', async () => {
     const res = await call('GET', '/api/health')
     assert.equal(res.statusCode, 200)
+    const sched = await call('GET', '/api/schedule')
+    assert.equal(sched.statusCode, 200)
+    assert.deepEqual(JSON.parse(sched.body), [])
   })
 
   test('a change sent from another website is refused', async () => {
@@ -78,6 +81,10 @@ describe('without data', () => {
   test('admin data needs a signed-in admin', async () => {
     const res = await call('GET', '/api/admin/data')
     assert.equal(res.statusCode, 401)
+    const resend = await call('POST', '/api/admin/orders/SOMA_1/resend')
+    assert.equal(resend.statusCode, 401)
+    const audio = await call('POST', '/api/admin/audio', { body: Buffer.from('ID3' + '0'.repeat(12)), headers: { 'content-type': 'audio/mpeg' } })
+    assert.equal(audio.statusCode, 401)
   })
 
   test('the old open order route is gone', async () => {
@@ -420,5 +427,31 @@ describe('with the database', () => {
         else process.env[k] = v
       }
     }
+  })
+
+  test('schedule API hides hidden and past dated events, and booking requests create bookings', { skip: !online && 'no database' }, async () => {
+    await asAdmin('PUT', '/api/admin/records/schedule/live-future', {
+      body: { id: 'live-future', kind: 'date', date: '2099-05-01', time: '07:00', title: 'Sunrise Tai Chi', format: 'Online', onSite: true },
+    })
+    await asAdmin('PUT', '/api/admin/records/schedule/live-past', {
+      body: { id: 'live-past', kind: 'date', date: '2020-01-01', time: '07:00', title: 'Past Session', format: 'Online', onSite: true },
+    })
+    await asAdmin('PUT', '/api/admin/records/schedule/live-hidden', {
+      body: { id: 'live-hidden', kind: 'weekly', day: 'Monday', time: '08:00', title: 'Hidden Weekly', format: 'Online', onSite: false },
+    })
+    const schedRes = await call('GET', '/api/schedule')
+    assert.equal(schedRes.statusCode, 200)
+    const sched = JSON.parse(schedRes.body)
+    assert.ok(sched.some((s) => s.id === 'live-future'))
+    assert.ok(!sched.some((s) => s.id === 'live-past'))
+    assert.ok(!sched.some((s) => s.id === 'live-hidden'))
+
+    const reqRes = await call('POST', '/api/send-email', {
+      body: { subject: 'Join a weekly class | Field of Soma', request: 'Join a weekly class', class: 'Sunrise Tai Chi', name: 'Meera', email: 'meera@example.com' },
+      ip: '10.0.6.1',
+    })
+    assert.equal(reqRes.statusCode, 200)
+    const adminData = JSON.parse((await asAdmin('GET', '/api/admin/data')).body).data
+    assert.ok(adminData.sessions.some((s) => s.email === 'meera@example.com' && s.sessionType === 'Group' && s.status === 'Requested'))
   })
 })

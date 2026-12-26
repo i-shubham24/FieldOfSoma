@@ -7,8 +7,13 @@ import { ensureDb, getCollection, isDbConnected } from '../config/db.js'
 import { verifyTransporter } from '../mailer.js'
 import { isProduction, requireAdminAuth } from '../middleware/auth.js'
 import { listBunnyVideos } from '../services/bunny.js'
-import { getIntegrationStatus, handleCreateUploadUrl } from '../services/handlers.js'
-import { listBunnyPhotos, storePhoto } from '../services/photos.js'
+import {
+  getIntegrationStatus,
+  handleCreateUploadUrl,
+  handleResendOrderReceipt,
+  syncMemberFromPaidOrders,
+} from '../services/handlers.js'
+import { listBunnyPhotos, storeAudio, storePhoto } from '../services/photos.js'
 import { refundRazorpayPayment } from '../services/razorpay.js'
 import { catalogFromClasses } from '../services/records.js'
 
@@ -188,12 +193,31 @@ export default async function adminRoutes(fastify) {
 
     const changes = { status: 'Refunded', refundId, refundedAt: new Date().toISOString() }
     await col.updateOne({ id: order.id }, { $set: changes })
+    if (order.email) await syncMemberFromPaidOrders(order.email).catch(() => {})
     return { ok: true, order: { ...withoutMongoId(order), ...changes } }
+  })
+
+  // Resends the buyer's receipt and class access email
+  fastify.post('/admin/orders/:id/resend', async (request, reply) => {
+    await ensureDb()
+    const col = getCollection('orders')
+    if (!col) return fail(reply, 503, 'The database is offline.')
+    const order = await col.findOne(idQuery(request.params.id))
+    const result = await handleResendOrderReceipt(order)
+    if (!result.ok) return fail(reply, result.status || 400, result.error)
+    return result
   })
 
   // Uploaded photo bytes (already resized to WebP in the browser)
   fastify.post('/admin/photos', { bodyLimit: 8 * 1024 * 1024 }, async (request, reply) => {
     const result = await storePhoto(request.body)
+    if (!result.ok) return fail(reply, result.status || 400, result.error)
+    return result
+  })
+
+  // Uploaded practice audio note bytes (stored in Bunny Storage /audio/)
+  fastify.post('/admin/audio', { bodyLimit: 15 * 1024 * 1024 }, async (request, reply) => {
+    const result = await storeAudio(request.body)
     if (!result.ok) return fail(reply, result.status || 400, result.error)
     return result
   })

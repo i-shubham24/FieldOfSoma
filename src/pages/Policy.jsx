@@ -3,7 +3,7 @@ import { ArrowLeftIcon } from '@phosphor-icons/react/dist/csr/ArrowLeft'
 import Reveal from '../components/motion/Reveal'
 import { PAGE_TOP } from '../lib/layout'
 import useTitle from '../lib/useTitle'
-import { livePolicies, livePoliciesUpdated } from '../content/overlay'
+import { livePolicies, livePoliciesUpdated, useLiveSettings } from '../content/overlay'
 
 const POLICIES = {
   privacy: {
@@ -137,14 +137,18 @@ const POLICIES = {
 
 export default function Policy({ policyKey }) {
   const location = useLocation()
+  const liveSettings = useLiveSettings()
   const key = policyKey || location.pathname.replace(/^\//, '') || 'privacy'
   const base = POLICIES[key] || POLICIES.privacy
-  // Text Kirti rewrote in the admin's Settings replaces the built-in version
-  const edited = livePolicies?.[base.slug === 'returns' ? 'refund' : base.slug]
+  const policyField = base.slug === 'returns' ? 'refund' : base.slug
+  // Text Kirti rewrote in the admin's Settings replaces the built-in version (live or build snapshot)
+  const liveEdited = liveSettings?.settings?.policies?.[policyField]
+  const edited = liveEdited || livePolicies?.[policyField]
+  const updatedAt = liveSettings?.settings?.policiesUpdated || livePoliciesUpdated
   const policy = edited
     ? {
         ...base,
-        lastUpdated: livePoliciesUpdated ? new Date(livePoliciesUpdated).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }) : base.lastUpdated,
+        lastUpdated: updatedAt ? new Date(updatedAt).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }) : base.lastUpdated,
         sections: [{ heading: '', content: edited.split(/\n+/).map((p) => p.trim()).filter(Boolean) }],
       }
     : base

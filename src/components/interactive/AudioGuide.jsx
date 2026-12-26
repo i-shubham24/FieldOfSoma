@@ -80,13 +80,18 @@ function unregisterActivePlayer(stopFn) {
   }
 }
 
-export default function AudioGuide({ practiceTitle, verbs, duration = 45, transcript }) {
+export default function AudioGuide({ practiceTitle, verbs, duration = 45, transcript, audioSrc = '' }) {
   const [isPlaying, setIsPlaying] = useState(false)
   const [seconds, setSeconds] = useState(0)
+  const [mediaDuration, setMediaDuration] = useState(duration)
   const [showTranscript, setShowTranscript] = useState(false)
   const reduce = useReducedMotion()
   const droneRef = useRef(null)
+  const audioRef = useRef(null)
   const intervalRef = useRef(null)
+
+  const hasRecording = Boolean(String(audioSrc || '').trim())
+  const effectiveDuration = hasRecording && mediaDuration > 0 ? Math.round(mediaDuration) : duration
 
   // Frequencies for each practice mood: Somatics (deep 192Hz), Tai Chi (grounded 162Hz), Creative (light 240Hz)
   const pitch = /Somatic/.test(practiceTitle)
@@ -96,6 +101,28 @@ export default function AudioGuide({ practiceTitle, verbs, duration = 45, transc
     : 240
 
   useEffect(() => {
+    setIsPlaying(false)
+    setSeconds(0)
+    setMediaDuration(duration)
+  }, [audioSrc, duration])
+
+  useEffect(() => {
+    if (hasRecording) {
+      const el = audioRef.current
+      if (!el) return undefined
+      if (isPlaying) {
+        const stopSelf = () => setIsPlaying(false)
+        registerActivePlayer(stopSelf)
+        el.play().catch(() => setIsPlaying(false))
+        return () => {
+          unregisterActivePlayer(stopSelf)
+          el.pause()
+        }
+      }
+      el.pause()
+      return undefined
+    }
+
     if (isPlaying) {
       const stopSelf = () => setIsPlaying(false)
       registerActivePlayer(stopSelf)
@@ -117,16 +144,11 @@ export default function AudioGuide({ practiceTitle, verbs, duration = 45, transc
         droneRef.current?.stop()
         clearInterval(intervalRef.current)
       }
-    } else {
-      droneRef.current?.stop()
-      clearInterval(intervalRef.current)
     }
-
-    return () => {
-      droneRef.current?.stop()
-      clearInterval(intervalRef.current)
-    }
-  }, [isPlaying, duration, pitch])
+    droneRef.current?.stop()
+    clearInterval(intervalRef.current)
+    return undefined
+  }, [isPlaying, duration, pitch, hasRecording])
 
   const togglePlay = () => {
     setIsPlaying((prev) => !prev)
@@ -138,16 +160,39 @@ export default function AudioGuide({ practiceTitle, verbs, duration = 45, transc
     return `${m}:${s < 10 ? '0' : ''}${s}`
   }
 
-  const progress = Math.min(100, (seconds / duration) * 100)
+  const progress = Math.min(100, (seconds / Math.max(1, effectiveDuration)) * 100)
 
   return (
     <div className="mt-8 border border-soma-sand bg-soma-paper p-6 sm:p-7">
+      {hasRecording ? (
+        <audio
+          ref={audioRef}
+          src={audioSrc}
+          preload="metadata"
+          onLoadedMetadata={(e) => {
+            if (Number.isFinite(e.currentTarget.duration) && e.currentTarget.duration > 0) {
+              setMediaDuration(e.currentTarget.duration)
+            }
+          }}
+          onTimeUpdate={(e) => setSeconds(Math.floor(e.currentTarget.currentTime || 0))}
+          onEnded={() => {
+            setIsPlaying(false)
+            setSeconds(0)
+          }}
+        />
+      ) : null}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-3.5">
           <button
             type="button"
             onClick={togglePlay}
-            aria-label={isPlaying ? `Pause the tone for ${practiceTitle}` : `Play a calm tone while you read the cue for ${practiceTitle}`}
+            aria-label={
+              isPlaying
+                ? `Pause the audio cue for ${practiceTitle}`
+                : hasRecording
+                  ? `Play Kirti's guided audio cue for ${practiceTitle}`
+                  : `Play a calm tone while you read the cue for ${practiceTitle}`
+            }
             className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[2px] bg-soma-moss text-soma-paper transition-colors duration-500 ease-soma hover:bg-soma-moss-light"
           >
             {isPlaying ? (
@@ -159,7 +204,7 @@ export default function AudioGuide({ practiceTitle, verbs, duration = 45, transc
 
           <div>
             <p className="font-sans text-[0.75rem] font-medium tracking-[0.16em] text-soma-moss uppercase">
-              Practise with a calm tone
+              {hasRecording ? 'Guided audio note' : 'Practise with a calm tone'}
             </p>
             <p className="font-display text-[1.125rem] leading-[1.3] text-soma-ink">
               {practiceTitle}: {verbs}
@@ -193,7 +238,7 @@ export default function AudioGuide({ practiceTitle, verbs, duration = 45, transc
           </div>
 
           <span className="font-sans text-[0.8125rem] text-soma-clay-deep tabular-nums">
-            {formatTime(seconds)} / {formatTime(duration)}
+            {formatTime(seconds)} / {formatTime(effectiveDuration)}
           </span>
         </div>
       </div>
@@ -219,7 +264,7 @@ export default function AudioGuide({ practiceTitle, verbs, duration = 45, transc
 
         <span className="flex items-center gap-1.5 text-[0.75rem] text-soma-clay-deep">
           <SpeakerHighIcon size={13} />
-          <span>A calm tone to read by</span>
+          <span>{hasRecording ? 'Voice recording' : 'A calm tone to read by'}</span>
         </span>
       </div>
 

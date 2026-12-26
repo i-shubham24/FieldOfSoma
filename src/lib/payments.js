@@ -133,6 +133,7 @@ export async function pay({ classIds = [], currency = 'INR', name, email, method
             finish({
               ok: true,
               orderId: verified.order?.id || serverOrder.orderId,
+              classIds: verified.order?.classIds,
               paymentId: response.razorpay_payment_id,
               accessToken: verified.accessToken,
               total: verified.order?.total,

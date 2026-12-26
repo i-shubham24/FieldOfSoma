@@ -6,7 +6,7 @@ import { classSales, fieldNotesCount, monthStats, moneyChart } from '../stats'
 import { classHasVideo, findPhoto, useAdminData } from '../store'
 import useAdminTitle from '../useAdminTitle'
 import { AdminPhoto, button, panel, Segmented, StatCard, Tag } from '../ui'
-import { formatDate, formatTime, rupees, todayIso } from '../util'
+import { formatDate, formatOrderMoney, formatTime, rupees, todayIso } from '../util'
 
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
 
@@ -65,7 +65,7 @@ export default function Dashboard() {
 
   const newMessages = data.messages.filter((m) => m.status === 'New')
   const sessionRequests = data.sessions.filter((s) => s.status === 'Requested').length
-  const needVideo = data.classes.filter((c) => !classHasVideo(c))
+  const needVideo = data.classes.filter((c) => !classHasVideo(c, data.classes))
   const best = classSales(data.classes, data.orders, { live })
     .filter((item) => !live || item.sold > 0)
     .sort((a, b) => b.sold - a.sold)
@@ -75,7 +75,9 @@ export default function Dashboard() {
     .filter((s) => s.status === 'Booked' && s.date >= today)
     .sort((a, b) => `${a.date}${a.time}`.localeCompare(`${b.date}${b.time}`))
     .slice(0, 3)
-  const weekly = data.schedule.filter((row) => row.onSite).sort((a, b) => DAYS.indexOf(a.day) - DAYS.indexOf(b.day) || a.time.localeCompare(b.time))
+  const weekly = data.schedule
+    .filter((row) => row.onSite !== false && row.kind !== 'date' && !row.date)
+    .sort((a, b) => DAYS.indexOf(a.day) - DAYS.indexOf(b.day) || String(a.time || '').localeCompare(String(b.time || '')))
 
   const needs = [
     { count: newMessages.length, title: 'New messages', detail: 'Questions and sign-ups from the website', to: '/admin/inbox', tone: 'moss' },
@@ -257,7 +259,7 @@ export default function Dashboard() {
                   </span>
                 </span>
                 <span className="flex flex-col items-end gap-1">
-                  <span className="text-[0.875rem] font-semibold tabular-nums">{rupees(order.amount)}</span>
+                  <span className="text-[0.875rem] font-semibold tabular-nums">{formatOrderMoney(order.amount, order.currency)}</span>
                   <Tag>{order.status}</Tag>
                 </span>
               </li>

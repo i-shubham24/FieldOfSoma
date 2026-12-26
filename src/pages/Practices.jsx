@@ -5,6 +5,7 @@ import Reveal from '../components/motion/Reveal'
 import RevealLines from '../components/motion/RevealLines'
 import TextLink from '../components/ui/TextLink'
 import { practices } from '../content/practices'
+import { livePracticeAudio, useLiveSettings } from '../content/overlay'
 import { booking } from '../content/site'
 import AudioGuide from '../components/interactive/AudioGuide'
 import { PAGE_TOP } from '../lib/layout'
@@ -122,8 +123,20 @@ function Serves({ item }) {
   )
 }
 
+function audioGuideFor(item, liveAudio) {
+  if (!item.audioCue && !liveAudio?.src && !liveAudio?.transcript) return null
+  return {
+    practiceTitle: item.name,
+    verbs: item.verbs,
+    duration: liveAudio?.duration || item.audioCue?.duration || 45,
+    transcript: liveAudio?.transcript || item.audioCue?.transcript || '',
+    audioSrc: liveAudio?.src || item.audioCue?.src || '',
+  }
+}
+
 // Text beside a tall photograph. `flip` puts the photograph on the right.
-function SplitPractice({ item, flip = false }) {
+function SplitPractice({ item, flip = false, liveAudio = null }) {
+  const audioProps = audioGuideFor(item, liveAudio)
   return (
     <section id={item.id} className="scroll-mt-24 py-28 md:py-40">
       <div className="shell">
@@ -143,14 +156,7 @@ function SplitPractice({ item, flip = false }) {
           </div>
           <div className={`lg:col-span-6 ${flip ? 'lg:order-1 lg:col-start-1' : 'lg:col-start-7'}`}>
             <Heading item={item} />
-            {item.audioCue ? (
-              <AudioGuide
-                practiceTitle={item.name}
-                verbs={item.verbs}
-                duration={item.audioCue.duration}
-                transcript={item.audioCue.transcript}
-              />
-            ) : null}
+            {audioProps ? <AudioGuide {...audioProps} /> : null}
             <div className="mt-16 space-y-16">
               <Serves item={item} />
             </div>
@@ -162,7 +168,8 @@ function SplitPractice({ item, flip = false }) {
 }
 
 // A wide photograph above, the heading and the detail in two columns below.
-function WidePractice({ item }) {
+function WidePractice({ item, liveAudio = null }) {
+  const audioProps = audioGuideFor(item, liveAudio)
   return (
     <section id={item.id} className="scroll-mt-24 bg-soma-linen py-28 md:py-40">
       <div className="shell">
@@ -181,14 +188,9 @@ function WidePractice({ item }) {
               <Heading item={item} />
             </div>
             <div className="space-y-14 lg:sticky lg:top-28 lg:col-span-5 lg:col-start-8 lg:-mt-24">
-              {item.audioCue ? (
+              {audioProps ? (
                 <div className="relative z-10 shadow-sm [&>div]:mt-0">
-                  <AudioGuide
-                    practiceTitle={item.name}
-                    verbs={item.verbs}
-                    duration={item.audioCue.duration}
-                    transcript={item.audioCue.transcript}
-                  />
+                  <AudioGuide {...audioProps} />
                 </div>
               ) : null}
               <Serves item={item} />
@@ -201,6 +203,8 @@ function WidePractice({ item }) {
 }
 
 export default function Practices() {
+  const liveSettings = useLiveSettings()
+  const practiceAudio = liveSettings?.settings?.practiceAudio || livePracticeAudio
   const serviceSchema = {
     '@context': 'https://schema.org',
     '@type': 'ItemList',
@@ -241,9 +245,9 @@ export default function Practices() {
   return (
     <>
       <Intro />
-      <SplitPractice item={somatics} />
-      <WidePractice item={taiChi} />
-      <SplitPractice item={creative} flip />
+      <SplitPractice item={somatics} liveAudio={practiceAudio?.[somatics.id]} />
+      <WidePractice item={taiChi} liveAudio={practiceAudio?.[taiChi.id]} />
+      <SplitPractice item={creative} flip liveAudio={practiceAudio?.[creative.id]} />
       <ClosingCall {...practices.closing} />
     </>
   )

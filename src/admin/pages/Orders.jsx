@@ -7,14 +7,25 @@ import { ADMIN_EMAIL } from '../sampleData'
 import { useAdminData } from '../store'
 import useAdminTitle from '../useAdminTitle'
 import { button, PageHeader, panel, SampleNote, Segmented, StatCard, Tag } from '../ui'
-import { downloadCsv, gmailCompose, plural, rupees, thisMonthLabel } from '../util'
+import { downloadCsv, formatOrderMoney, gmailCompose, plural, rupees, thisMonthLabel } from '../util'
 
 const STATUSES = ['All', 'Paid', 'Refunded', 'Failed']
+
+function summarizeByCurrency(ordersList) {
+  const totals = { INR: 0, USD: 0 }
+  for (const o of ordersList) {
+    const cur = String(o.currency || 'INR').toUpperCase() === 'USD' ? 'USD' : 'INR'
+    totals[cur] += Number(o.amount) || 0
+  }
+  if (totals.USD > 0 && totals.INR > 0) return `${rupees(totals.INR)} + ${formatOrderMoney(totals.USD, 'USD')}`
+  if (totals.USD > 0) return formatOrderMoney(totals.USD, 'USD')
+  return rupees(totals.INR)
+}
 
 function timelineFor(order) {
   const steps = [{ what: 'Order placed', when: order.date, tone: 'bg-[#C9BFB0]' }]
   if (order.status === 'Failed') {
-    steps.push({ what: 'Payment did not go through', when: 'Razorpay: declined by the bank', tone: 'bg-[#B24C28]' })
+    steps.push({ what: 'Payment did not go through', when: order.failureReason || 'Razorpay: payment did not go through', tone: 'bg-[#B24C28]' })
     return steps
   }
   steps.push({
@@ -66,10 +77,17 @@ export default function Orders() {
 
   const selected = visible.find((o) => o.id === selectedId) ?? null
   const paid = list.filter((o) => o.status === 'Paid')
-  const paidTotal = paid.reduce((total, o) => total + o.amount, 0)
-  // Order dates look like "24 Oct, 9:58 am"
+  const paidInr = paid.filter((o) => String(o.currency || 'INR').toUpperCase() !== 'USD')
+  const paidInrTotal = paidInr.reduce((total, o) => total + o.amount, 0)
+  const now = new Date()
   const month = thisMonthLabel().split(' ')[0]
-  const paidThisMonth = paid.filter((o) => o.date.split(',')[0].endsWith(month))
+  const paidThisMonth = paid.filter((o) => {
+    if (o.createdAt) {
+      const d = new Date(o.createdAt)
+      if (!Number.isNaN(d.getTime())) return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth()
+    }
+    return String(o.date || '').split(',')[0].endsWith(month)
+  })
   const refunded = list.filter((o) => o.status === 'Refunded')
 
   const select = (id) => {
@@ -110,13 +128,30 @@ export default function Orders() {
         m.email === selected.email ? { ...m, owns: m.owns.filter((id) => !classIds.includes(id)), spent: Math.max(0, m.spent - selected.amount) } : m,
       ),
     )
-    log(`Refunded ${rupees(selected.amount)} for order ${selected.id}`)
+    log(`Refunded ${formatOrderMoney(selected.amount, selected.currency)} for order ${selected.id}`)
     setConfirmRefund(false)
-    setNotice(`Refund of ${rupees(selected.amount)} started and access removed. It reaches ${selected.name} in 5 to 7 days.`)
+    setNotice(`Refund of ${formatOrderMoney(selected.amount, selected.currency)} started and access removed. It reaches ${selected.name} in 5 to 7 days.`)
   }
 
-  const resend = () => {
-    patch('orders', selected.id, { access: stamp() })
+  const [resending, setResending] = useState(false)
+  const resend = async () => {
+    if (!selected || resending) return
+    let accessStamp = stamp()
+    if (live) {
+      setResending(true)
+      try {
+        const res = await fetch(`/api/admin/orders/${encodeURIComponent(selected.id)}/resend`, { method: 'POST' })
+        const body = await res.json().catch(() => ({}))
+        if (!res.ok || !body.ok) throw new Error(body.error || 'Could not send the email.')
+        if (body.access) accessStamp = body.access
+      } catch (error) {
+        setNotice(`Not sent: ${error.message}`)
+        return
+      } finally {
+        setResending(false)
+      }
+    }
+    patch('orders', selected.id, { access: accessStamp })
     log(`Sent the access email again for order ${selected.id}`)
     setNotice(`Access email sent again to ${selected.email}.`)
   }
@@ -124,8 +159,8 @@ export default function Orders() {
   const exportCsv = () => {
     downloadCsv(
       'field-of-soma-orders.csv',
-      [['Order', 'Date', 'Buyer', 'Email', 'Classes', 'Promo', 'Discount', 'Amount', 'Paid with', 'Status', 'Razorpay ID']].concat(
-        visible.map((o) => [o.id, o.date, o.name, o.email, o.items.map((i) => i.title).join('; '), o.promo, o.discount, o.amount, o.method, o.status, o.payId]),
+      [['Order', 'Date', 'Buyer', 'Email', 'Classes', 'Promo', 'Discount', 'Currency', 'Amount', 'Paid with', 'Status', 'Razorpay ID']].concat(
+        visible.map((o) => [o.id, o.date, o.name, o.email, o.items.map((i) => i.title).join('; '), o.promo, o.discount, o.currency || 'INR', o.amount, o.method, o.status, o.payId]),
       ),
     )
   }
@@ -141,10 +176,10 @@ export default function Orders() {
       </PageHeader>
 
       <section aria-label="This month" className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(190px,1fr))]">
-        <StatCard label="Paid this month" value={rupees(paidThisMonth.reduce((total, o) => total + o.amount, 0))} note={plural(paidThisMonth.length, 'order')} />
-        <StatCard label="Refunded" value={rupees(refunded.reduce((t, o) => t + o.amount, 0))} note={`${refunded.length} ${refunded.length === 1 ? 'order' : 'orders'}`} />
+        <StatCard label="Paid this month" value={summarizeByCurrency(paidThisMonth)} note={plural(paidThisMonth.length, 'order')} />
+        <StatCard label="Refunded" value={summarizeByCurrency(refunded)} note={`${refunded.length} ${refunded.length === 1 ? 'order' : 'orders'}`} />
         <StatCard label="Payments that failed" value={String(list.filter((o) => o.status === 'Failed').length)} note="Buyers can try again from their email" />
-        <StatCard label="Average order" value={rupees(paidTotal / Math.max(1, paid.length))} note="Paid orders only" />
+        <StatCard label="Average order" value={rupees(paidInrTotal / Math.max(1, paidInr.length))} note={paidInr.length === paid.length ? 'Paid orders only' : 'INR paid orders'} />
       </section>
 
       <div className="flex flex-wrap items-center gap-3">
@@ -180,7 +215,7 @@ export default function Orders() {
                 >
                   <span className="flex items-center justify-between gap-3">
                     <span className="min-w-0 truncate font-medium">{o.name}</span>
-                    <span className="font-semibold tabular-nums">{rupees(o.amount)}</span>
+                    <span className="font-semibold tabular-nums">{formatOrderMoney(o.amount, o.currency)}</span>
                   </span>
                   <span className="text-[0.8125rem] text-[#3D362F]">{o.items.map((i) => i.title).join(', ')}</span>
                   <span className="flex items-center justify-between gap-3 text-[0.75rem] text-soma-clay-deep">
@@ -233,7 +268,7 @@ export default function Orders() {
                       {o.promo ? <span className="mt-1 block font-mono text-[0.75rem] font-semibold text-[#6B5326]">{o.promo}</span> : null}
                     </td>
                     <td className="border-b border-[#EDE6DA] px-3 py-2.5 text-[#3D362F]">{o.method}</td>
-                    <td className="border-b border-[#EDE6DA] px-3 py-2.5 text-right font-semibold tabular-nums">{rupees(o.amount)}</td>
+                    <td className="border-b border-[#EDE6DA] px-3 py-2.5 text-right font-semibold tabular-nums">{formatOrderMoney(o.amount, o.currency)}</td>
                     <td className="border-b border-[#EDE6DA] px-4 py-2.5">
                       <Tag>{o.status}</Tag>
                     </td>
@@ -277,18 +312,18 @@ export default function Orders() {
               {selected.items.map((item) => (
                 <div key={item.id} className="flex justify-between gap-3">
                   <span>{item.title}</span>
-                  <span className="tabular-nums">{rupees(item.price)}</span>
+                  <span className="tabular-nums">{formatOrderMoney(item.price, selected.currency)}</span>
                 </div>
               ))}
               {selected.promo ? (
                 <div className="flex justify-between gap-3 text-soma-moss">
                   <span>Promo code {selected.promo}</span>
-                  <span className="tabular-nums">-{rupees(selected.discount)}</span>
+                  <span className="tabular-nums">-{formatOrderMoney(selected.discount, selected.currency)}</span>
                 </div>
               ) : null}
               <div className="flex justify-between gap-3 pt-1.5 text-[0.9375rem] font-semibold">
                 <span>Total</span>
-                <span className="tabular-nums">{rupees(selected.amount)}</span>
+                <span className="tabular-nums">{formatOrderMoney(selected.amount, selected.currency)}</span>
               </div>
             </div>
 
@@ -319,17 +354,17 @@ export default function Orders() {
 
             <div className="flex flex-wrap gap-2.5">
               {selected.status === 'Paid' ? (
-                <button type="button" onClick={resend} className={button.primary}>
-                  Resend access email
+                <button type="button" onClick={resend} disabled={resending} className={button.primary}>
+                  {resending ? 'Sending...' : 'Resend access email'}
                 </button>
               ) : null}
               {selected.status === 'Paid' ? (
-                <button type="button" onClick={refund} className={button.danger}>
-                  {refunding ? 'Refunding...' : confirmRefund ? `Click again to refund ${rupees(selected.amount)}` : `Refund ${rupees(selected.amount)}`}
+                <button type="button" onClick={refund} disabled={refunding} className={button.danger}>
+                  {refunding ? 'Refunding...' : confirmRefund ? `Click again to refund ${formatOrderMoney(selected.amount, selected.currency)}` : `Refund ${formatOrderMoney(selected.amount, selected.currency)}`}
                 </button>
               ) : null}
               <a
-                href={gmailCompose({ from: ADMIN_EMAIL, to: selected.email, subject: `Your Field of Soma order ${selected.id}`, body: `Hi ${selected.name.split(' ')[0]},\n\n\n\nKirti\nField of Soma` })}
+                href={gmailCompose({ from: data.profile?.email || ADMIN_EMAIL, to: selected.email, subject: `Your Field of Soma order ${selected.id}`, body: `Hi ${selected.name.split(' ')[0]},\n\n\n\nKirti\nField of Soma` })}
                 target="_blank"
                 rel="noreferrer"
                 className={button.outline}

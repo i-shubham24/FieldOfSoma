@@ -2,6 +2,14 @@
 
 export const rupees = (value) => `₹${Math.round(value).toLocaleString('en-IN')}`
 
+export function formatOrderMoney(value, currency = 'INR') {
+  const num = Number(value) || 0
+  if (String(currency).toUpperCase() === 'USD') {
+    return `$${num.toLocaleString('en-US', { minimumFractionDigits: num % 1 ? 2 : 0, maximumFractionDigits: 2 })}`
+  }
+  return rupees(num)
+}
+
 export const initials = (name) =>
   name
     .split(' ')

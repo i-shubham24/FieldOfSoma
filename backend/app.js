@@ -71,9 +71,14 @@ export async function buildApp() {
       done(error)
     }
   })
-  // Photo uploads arrive as raw bytes
+  // Photo & audio uploads arrive as raw bytes
   app.addContentTypeParser(['image/webp', 'image/jpeg', 'image/png'], { parseAs: 'buffer', bodyLimit: 8 * 1024 * 1024 }, (request, body, done) =>
     done(null, body),
+  )
+  app.addContentTypeParser(
+    ['audio/mpeg', 'audio/mp3', 'audio/wav', 'audio/x-wav', 'audio/mp4', 'audio/x-m4a', 'audio/ogg', 'audio/webm'],
+    { parseAs: 'buffer', bodyLimit: 15 * 1024 * 1024 },
+    (request, body, done) => done(null, body),
   )
 
   app.addHook('preValidation', sanitizeRequestHook)

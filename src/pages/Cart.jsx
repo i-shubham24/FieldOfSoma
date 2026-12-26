@@ -12,14 +12,18 @@ import { pages } from '../content/seo'
 export default function Cart() {
   useTitle(pages.cart)
   const cart = useCart()
-  const { isPurchased } = usePurchasedClasses()
+  const { isOwned } = usePurchasedClasses()
 
-  // A class bought since it was added has no business staying in the cart
+  // A class or bundle bought since it was added has no business staying in the cart
   useEffect(() => {
-    cart.items.filter((item) => isPurchased(item.id)).forEach((item) => cart.remove(item.id))
-  }, [cart, isPurchased])
+    cart.items.filter((item) => isOwned(item)).forEach((item) => cart.remove(item.id))
+  }, [cart, isOwned])
 
   const off = cart.original > cart.total ? Math.round((1 - cart.total / cart.original) * 100) : 0
+  const bundledIds = new Set(
+    cart.items.filter((item) => item.kind === 'bundle').flatMap((item) => item.bundleClassIds || []),
+  )
+  const overlapping = cart.items.filter((item) => item.kind !== 'bundle' && bundledIds.has(item.id))
 
   return (
     <section className={`${PAGE_TOP} pb-28 md:pb-40`}>
@@ -57,8 +61,15 @@ export default function Cart() {
                           {item.title}
                         </Link>
                         <p className="mt-1 text-[0.8125rem] text-soma-clay-deep">
-                          By Kirti Verma / {item.practiceName} / {item.duration}
+                          {item.kind === 'bundle'
+                            ? `Bundle, ${(item.bundleClassIds || []).length} classes${item.duration ? ` / ${item.duration}` : ''}`
+                            : `By Kirti Verma / ${item.practiceName} / ${item.duration}`}
                         </p>
+                        {overlapping.some((o) => o.id === item.id) ? (
+                          <p className="mt-1 text-[0.75rem] text-[#8E3519]">
+                            This class is already included in a bundle in your cart.
+                          </p>
+                        ) : null}
                         <button
                           type="button"
                           onClick={() => cart.remove(item.id)}

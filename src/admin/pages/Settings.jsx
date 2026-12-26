@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import { DownloadSimpleIcon } from '@phosphor-icons/react/dist/csr/DownloadSimple'
+import { UploadSimpleIcon } from '@phosphor-icons/react/dist/csr/UploadSimple'
 import { calendar } from '../../content/calendar'
+import { practices as sitePractices } from '../../content/practices'
 import PhotoPicker from '../PhotoPicker'
 import { useAdminData } from '../store'
 import useAdminTitle from '../useAdminTitle'
@@ -22,6 +24,119 @@ const POLICIES = [
   ['privacy', 'Privacy policy', 'What you collect (name, email, payments through Razorpay), why, and how people can ask for it to be deleted.'],
   ['terms', 'Terms of use', 'How classes may be used: for personal practice, not to be shared or resold.'],
 ]
+
+const DEFAULT_PRACTICE_AUDIO = Object.fromEntries(
+  sitePractices.items
+    .filter((p) => p.audioCue)
+    .map((p) => [p.id, { src: p.audioCue.src || '', transcript: p.audioCue.transcript || '', duration: p.audioCue.duration || 45 }]),
+)
+
+function PracticeAudioCard({ value, onChange }) {
+  const [busyId, setBusyId] = useState('')
+  const [uploadError, setUploadError] = useState('')
+
+  const uploadAudio = async (practiceId, file) => {
+    if (!file) return
+    setUploadError('')
+    setBusyId(practiceId)
+    try {
+      const res = await fetch('/api/admin/audio', {
+        method: 'POST',
+        headers: { 'Content-Type': file.type || 'audio/mpeg' },
+        body: file,
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || !data.ok || !data.src) {
+        throw new Error(data.error || 'Could not upload audio file.')
+      }
+      onChange(practiceId, { src: data.src })
+    } catch (err) {
+      setUploadError(err.message || 'Audio upload failed.')
+    } finally {
+      setBusyId('')
+    }
+  }
+
+  return (
+    <Card
+      id="practice-audio"
+      title="Practice audio notes"
+      intro="Guided voice cues for the 3 practices on the Practices page. Upload MP3/WAV/M4A files (via Bunny Storage) or paste audio links; without a file, the page plays a calm harmonic tone beside the cue text."
+    >
+      {uploadError ? (
+        <p role="alert" className="rounded-[2px] border border-red-200 bg-red-50 p-2.5 text-[0.8125rem] text-red-800">
+          {uploadError}
+        </p>
+      ) : null}
+      <div className="flex flex-col gap-5">
+        {sitePractices.items.map((item) => {
+          const entry = value?.[item.id] || DEFAULT_PRACTICE_AUDIO[item.id] || { src: '', transcript: '', duration: 45 }
+          const uploading = busyId === item.id
+          return (
+            <div key={item.id} className="flex flex-col gap-3 rounded-[2px] border border-[#EDE6DA] bg-soma-paper p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="font-display text-[1.125rem] text-soma-ink">{item.name}</p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className={`${button.outline} min-h-9 cursor-pointer px-3 text-[0.8125rem]`}>
+                    <UploadSimpleIcon size={15} aria-hidden="true" />
+                    <span>{uploading ? 'Uploading...' : 'Upload audio'}</span>
+                    <input
+                      type="file"
+                      accept="audio/mpeg,audio/mp3,audio/wav,audio/mp4,audio/x-m4a,audio/ogg,audio/webm"
+                      className="sr-only"
+                      disabled={Boolean(busyId)}
+                      onChange={(e) => {
+                        const file = e.target.files?.[0]
+                        e.target.value = ''
+                        uploadAudio(item.id, file)
+                      }}
+                    />
+                  </label>
+                  {entry.src ? (
+                    <button
+                      type="button"
+                      onClick={() => onChange(item.id, { src: '' })}
+                      className="min-h-9 cursor-pointer px-2 text-[0.8125rem] text-[#8E3519] hover:underline"
+                    >
+                      Clear file
+                    </button>
+                  ) : null}
+                </div>
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor={`audio-src-${item.id}`} className={label}>
+                  Audio file URL (optional)
+                </label>
+                <input
+                  id={`audio-src-${item.id}`}
+                  type="url"
+                  value={entry.src || ''}
+                  onChange={(e) => onChange(item.id, { src: e.target.value })}
+                  placeholder="https://... (leave blank for the built-in calm tone)"
+                  className={`${field} h-10 text-[0.875rem]`}
+                />
+              </div>
+              {entry.src ? (
+                <audio controls preload="none" src={entry.src} className="h-9 w-full" />
+              ) : null}
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor={`audio-text-${item.id}`} className={label}>
+                  Spoken cue transcript
+                </label>
+                <AutoTextarea
+                  id={`audio-text-${item.id}`}
+                  minRows={3}
+                  value={entry.transcript || ''}
+                  onChange={(e) => onChange(item.id, { transcript: e.target.value })}
+                />
+              </div>
+            </div>
+          )
+        })}
+      </div>
+    </Card>
+  )
+}
 
 function Card({ id, title, intro, children }) {
   return (
@@ -156,7 +271,7 @@ export default function Settings() {
     setNotice('')
   }
 
-  const sections = ['bookingUrl', 'notifyEmail', 'notify', 'policies']
+  const sections = ['bookingUrl', 'notifyEmail', 'notify', 'practiceAudio', 'policies']
   const settingsDirty = sections.some((key) => JSON.stringify(settingsForm[key]) !== JSON.stringify(data.settings[key]))
   const profileDirty = JSON.stringify(profileForm) !== JSON.stringify(data.profile)
   const isDirty = settingsDirty || profileDirty
@@ -296,7 +411,7 @@ export default function Settings() {
         {/* Online Booking Section */}
         <Card id="booking" title="Online booking" intro="A Cal.com or Calendly link lets people select a time directly on the Calendar page.">
           <div className="flex flex-wrap items-center gap-2 text-[0.875rem]">
-            On the site now: {calendar.bookingUrl || ENV_BOOKING ? <Status ok>Connected</Status> : <Tag tone="sand">Requests only</Tag>}
+            On the site now: {data.settings?.bookingUrl || calendar.bookingUrl || ENV_BOOKING ? <Status ok>Connected</Status> : <Tag tone="sand">Requests only</Tag>}
           </div>
           <div className="flex flex-col gap-2">
             <label htmlFor="s-booking" className={label}>
@@ -336,6 +451,24 @@ export default function Settings() {
             ))}
           </fieldset>
         </Card>
+
+        {/* Practice Audio Notes */}
+        <PracticeAudioCard
+          value={settingsForm.practiceAudio}
+          onChange={(practiceId, changes) => {
+            setSettingsForm((current) => ({
+              ...current,
+              practiceAudio: {
+                ...(current.practiceAudio || DEFAULT_PRACTICE_AUDIO),
+                [practiceId]: {
+                  ...(current.practiceAudio?.[practiceId] || DEFAULT_PRACTICE_AUDIO[practiceId] || { src: '', transcript: '', duration: 45 }),
+                  ...changes,
+                },
+              },
+            }))
+            setNotice('')
+          }}
+        />
 
         {/* Legal Policies */}
         <Card
