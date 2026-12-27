@@ -107,34 +107,42 @@ export const about = {
       {
         quote:
           'The sessions are a sacred space for me to drop everything on the outside, and to really begin tuning into what my own body is saying. These sessions have given me the ability to pause and observe as an experience unfolds.',
+        name: 'Manishika',
       },
       {
         quote:
           'Starting to feel my body in a better manner and better awareness of the pelvic floor helping me use my limbs more effectively, feeling grounded, confident on most days.',
+        name: 'Aravind',
       },
       {
         quote:
           'It’s been nurturing, permissive, regulating my body, calms my breath, I feel rested and strong at the same time.',
+        name: 'Mira',
       },
       {
         quote:
           'I felt my body stronger and lighter at the same time.',
+        name: 'Navya',
       },
       {
         quote:
           'Kirti radiates warmth and compassion, and this will be evident within the first hour that you meet her. She offered me so much grace from the beginning, and in that I was able to draw from the reserves of grace for myself, almost like I was mirroring her.',
+        name: 'M',
       },
       {
         quote:
           'There is no “fitting in” here: we come as we are. Sessions with Kirti have allowed me the ability and the patience to observe this.',
+        name: 'Priya',
       },
       {
         quote:
-          'After the session, I was feeling more grounded, connected to my body and peaceful.',
+          'These sessions are a sacred part of my week, and I am incredibly grateful for the time and energy she puts into facilitating this space.',
+        name: 'N',
       },
       {
         quote:
-          'The pace of the class was great, I really appreciated that each movement had sufficient time to build awareness, instead of moving on quickly like other classes usually do.',
+          'She never told me what I should feel. She waited for me to begin noticing, until I could answer.',
+        name: 'Arya',
       },
     ],
   },
