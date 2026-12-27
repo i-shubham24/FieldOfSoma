@@ -43,6 +43,14 @@ describe('prices come from the server', () => {
     assert.equal(razorpay.computeServerOrderTotal('neck-shoulder-freedom', 'INR', CATALOG).ok, false)
   })
 
+  test('long multi-class carts pack across Razorpay note chunks without truncating slugs', () => {
+    const manyIds = Array.from({ length: 15 }, (_, i) => `very-long-class-slug-number-${String(i + 1).padStart(2, '0')}`)
+    const notes = razorpay.packClassIdNotes(manyIds)
+    assert.ok(notes.classIds.length <= 250)
+    assert.ok(notes.classIds_1, 'overflow classIds split into secondary note field')
+    assert.deepEqual(razorpay.readClassIdNotes(notes), manyIds)
+  })
+
   test('bundles price as a bundle and expand to unlock all included classes', () => {
     const docs = [
       { id: 'c1', title: 'Class 1', status: 'Published', priceValue: 600, video: { bunnyVideoId: '11111111-1111-4111-8111-111111111111' } },

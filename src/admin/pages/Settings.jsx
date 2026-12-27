@@ -31,25 +31,49 @@ const DEFAULT_PRACTICE_AUDIO = Object.fromEntries(
     .map((p) => [p.id, { src: p.audioCue.src || '', transcript: p.audioCue.transcript || '', duration: p.audioCue.duration || 45 }]),
 )
 
-function PracticeAudioCard({ value, onChange }) {
+function readAudioDuration(file) {
+  return new Promise((resolve) => {
+    try {
+      const objectUrl = URL.createObjectURL(file)
+      const audio = new Audio()
+      const finish = (secs) => {
+        URL.revokeObjectURL(objectUrl)
+        resolve(Number.isFinite(secs) && secs > 0 ? Math.round(secs) : 0)
+      }
+      audio.addEventListener('loadedmetadata', () => finish(audio.duration), { once: true })
+      audio.addEventListener('error', () => finish(0), { once: true })
+      audio.src = objectUrl
+    } catch {
+      resolve(0)
+    }
+  })
+}
+
+function PracticeAudioCard({ value, errors, onChange }) {
   const [busyId, setBusyId] = useState('')
   const [uploadError, setUploadError] = useState('')
+  const [uploadNote, setUploadNote] = useState('')
 
   const uploadAudio = async (practiceId, file) => {
     if (!file) return
     setUploadError('')
+    setUploadNote('')
     setBusyId(practiceId)
     try {
-      const res = await fetch('/api/admin/audio', {
-        method: 'POST',
-        headers: { 'Content-Type': file.type || 'audio/mpeg' },
-        body: file,
-      })
+      const [duration, res] = await Promise.all([
+        readAudioDuration(file),
+        fetch('/api/admin/audio', {
+          method: 'POST',
+          headers: { 'Content-Type': file.type || 'audio/mpeg' },
+          body: file,
+        }),
+      ])
       const data = await res.json().catch(() => ({}))
       if (!res.ok || !data.ok || !data.src) {
         throw new Error(data.error || 'Could not upload audio file.')
       }
-      onChange(practiceId, { src: data.src })
+      onChange(practiceId, { src: data.src, ...(duration > 0 ? { duration } : {}) })
+      setUploadNote('Audio uploaded. Click Save changes below so it appears live on Practices.')
     } catch (err) {
       setUploadError(err.message || 'Audio upload failed.')
     } finally {
@@ -66,6 +90,11 @@ function PracticeAudioCard({ value, onChange }) {
       {uploadError ? (
         <p role="alert" className="rounded-[2px] border border-red-200 bg-red-50 p-2.5 text-[0.8125rem] text-red-800">
           {uploadError}
+        </p>
+      ) : null}
+      {uploadNote ? (
+        <p role="status" className="rounded-[2px] border border-soma-moss/30 bg-soma-linen p-2.5 text-[0.8125rem] text-soma-moss">
+          {uploadNote}
         </p>
       ) : null}
       <div className="flex flex-col gap-5">
@@ -115,6 +144,7 @@ function PracticeAudioCard({ value, onChange }) {
                   placeholder="https://... (leave blank for the built-in calm tone)"
                   className={`${field} h-10 text-[0.875rem]`}
                 />
+                <FieldError>{errors?.[`audio_${item.id}`]}</FieldError>
               </div>
               {entry.src ? (
                 <audio controls preload="none" src={entry.src} className="h-9 w-full" />
@@ -289,6 +319,12 @@ export default function Settings() {
     // Settings validations
     if (settingsForm.bookingUrl.trim() && !isWebLink(settingsForm.bookingUrl)) found.bookingUrl = 'Paste the full link, starting with https://'
     if (!isEmail(settingsForm.notifyEmail)) found.notifyEmail = 'Add the email that should get notifications.'
+    for (const [practiceId, entry] of Object.entries(settingsForm.practiceAudio || {})) {
+      const url = String(entry?.src || '').trim()
+      if (url && !isWebLink(url) && !url.startsWith('/')) {
+        found[`audio_${practiceId}`] = 'Use a valid https:// link or upload an audio file.'
+      }
+    }
 
     setErrors(found)
     if (Object.keys(found).length) {
@@ -455,6 +491,7 @@ export default function Settings() {
         {/* Practice Audio Notes */}
         <PracticeAudioCard
           value={settingsForm.practiceAudio}
+          errors={errors}
           onChange={(practiceId, changes) => {
             setSettingsForm((current) => ({
               ...current,

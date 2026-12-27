@@ -78,6 +78,8 @@ function Featured() {
 }
 
 function Index() {
+  if (!articles.list.length && !articles.placeholder) return null
+
   return (
     <section className="py-24 md:py-36">
       <div className="shell">

@@ -465,6 +465,11 @@ export default function ScheduleCalendar({
                   onChange={(e) => setDraft((c) => ({ ...c, date: e.target.value }))}
                   className={`${field} h-11`}
                 />
+                {draft.date && draft.date < today && draft.onSite ? (
+                  <p className="text-[0.75rem] text-[#8E3519]">
+                    This date has passed, so it will stay in your admin calendar and will not show on the public Calendar page.
+                  </p>
+                ) : null}
               </div>
               <div className="flex flex-col gap-1.5">
                 <label htmlFor="cal-time" className={label}>

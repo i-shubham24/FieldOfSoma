@@ -19,16 +19,15 @@ const clip = (value, max) => String(value ?? '').trim().slice(0, max)
 
 /* The class catalogue the server charges for */
 
-// Prices change only when Kirti presses "Update the website", which saves the catalogue
-// the site was built with (settings.publishedCatalog). Before the first publish, published
-// classes in the database are used, and before that the built-in list.
+// Uses live published classes/bundles from the database first so new classes, bundles,
+// or price edits work at checkout immediately; falls back to publishedCatalog or built-in defaults.
 export async function getCatalog() {
   await ensureDb()
-  const settings = await getCollection('settings')?.findOne({ _id: 'singleton' })
-  if (settings?.publishedCatalog && Object.keys(settings.publishedCatalog).length) return settings.publishedCatalog
-
   const classes = (await getCollection('classes')?.find({ status: 'Published' }).toArray()) || []
   if (classes.length) return catalogFromClasses(classes)
+
+  const settings = await getCollection('settings')?.findOne({ _id: 'singleton' })
+  if (settings?.publishedCatalog && Object.keys(settings.publishedCatalog).length) return settings.publishedCatalog
 
   return Object.fromEntries(
     Object.entries(CANONICAL_CLASSES).map(([id, item]) => [id, { title: item.title, priceInr: item.priceInr, priceUsd: item.priceUsd }]),

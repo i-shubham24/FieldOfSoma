@@ -221,8 +221,11 @@ const CLASS_TITLE_MAP = {
 }
 
 export const classSeo = (course) => {
-  const shortTitle = CLASS_TITLE_MAP[course.id] || `${course.title} Class`
-  const rawDesc = `${course.subtitle} Guided ${course.practiceName} online video class by Kirti Verma at Field of Soma.`
+  const defaultTitle = course.kind === 'bundle' ? course.title : `${course.title} Class`
+  const shortTitle = course.seoTitle?.trim() || CLASS_TITLE_MAP[course.id] || defaultTitle
+  const rawDesc =
+    course.seoDescription?.trim() ||
+    `${course.subtitle} Guided ${course.practiceName} online video ${course.kind === 'bundle' ? 'bundle' : 'class'} by Kirti Verma at Field of Soma.`
   const socialImage = course.landscapeImage || course.image
   return {
     path: `/classes/${course.id}`,
@@ -244,8 +247,10 @@ const ARTICLE_TITLE_MAP = {
 }
 
 export const articleSeo = (article) => {
-  const shortTitle = ARTICLE_TITLE_MAP[article.id] || article.title
-  const rawDesc = `${article.excerpt} Somatic reflections and movement notes by Kirti Verma at Field of Soma.`
+  const shortTitle = article.seoTitle?.trim() || ARTICLE_TITLE_MAP[article.id] || article.title
+  const rawDesc =
+    article.seoDescription?.trim() ||
+    `${article.excerpt} Somatic reflections and movement notes by Kirti Verma at Field of Soma.`
   return {
     path: `/articles/${article.id}`,
     title: shortTitle,
@@ -261,5 +266,5 @@ export const articleSeo = (article) => {
 export const allPages = () => [
   ...Object.values(pages),
   ...classes.items.map(classSeo),
-  ...[articles.featured, ...articles.list].map(articleSeo),
+  ...[articles.featured, ...articles.list].filter(Boolean).map(articleSeo),
 ]

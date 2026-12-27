@@ -113,6 +113,37 @@ export function computeServerOrderTotal(rawClassIds, rawCurrency = 'INR', catalo
   }
 }
 
+// Splits class IDs cleanly across Razorpay note fields (each capped at 256 chars) so large carts never truncate mid-slug
+export function packClassIdNotes(classIds = []) {
+  const chunks = []
+  let current = ''
+  for (const rawId of classIds) {
+    const id = String(rawId || '').trim()
+    if (!id) continue
+    const candidate = current ? `${current},${id}` : id
+    if (candidate.length <= 250) {
+      current = candidate
+    } else {
+      if (current) chunks.push(current)
+      current = id.slice(0, 250)
+    }
+  }
+  if (current) chunks.push(current)
+  const notes = {}
+  chunks.slice(0, 10).forEach((chunk, index) => {
+    notes[index === 0 ? 'classIds' : `classIds_${index}`] = chunk
+  })
+  return notes
+}
+
+export function readClassIdNotes(notes = {}) {
+  const keys = ['classIds', ...Object.keys(notes || {}).filter((k) => /^classIds_\d+$/.test(k)).sort((a, b) => Number(a.slice(9)) - Number(b.slice(9)))]
+  return keys
+    .flatMap((key) => String(notes?.[key] || '').split(','))
+    .map((id) => id.trim())
+    .filter(Boolean)
+}
+
 /**
  * Creates an authoritative Razorpay Order via Razorpay Orders API.
  */
@@ -130,6 +161,7 @@ export async function createRazorpayGatewayOrder({ classIds, currency = 'INR', e
     }
   }
 
+  const cleanEmail = String(email || '').trim().toLowerCase().slice(0, 120)
   const orderReceipt = (receipt || `SOMA_${Date.now().toString(36).toUpperCase()}`).slice(0, 40)
   const auth = Buffer.from(`${keyId}:${keySecret}`).toString('base64')
 
@@ -145,8 +177,8 @@ export async function createRazorpayGatewayOrder({ classIds, currency = 'INR', e
       receipt: orderReceipt,
       notes: {
         brand: 'Field of Soma',
-        classIds: pricing.classIds.join(',').slice(0, 250),
-        customerEmail: String(email || '').trim().toLowerCase().slice(0, 120),
+        ...packClassIdNotes(pricing.classIds),
+        customerEmail: cleanEmail,
         customerName: String(name || '').trim().slice(0, 100),
       },
     }),
@@ -164,6 +196,7 @@ export async function createRazorpayGatewayOrder({ classIds, currency = 'INR', e
   const intentToken = signTokenPayload({
     kind: 'intent',
     rzpOrderId: data.id,
+    email: cleanEmail,
     classIds: pricing.classIds,
     currency: pricing.currency,
     total: pricing.total,

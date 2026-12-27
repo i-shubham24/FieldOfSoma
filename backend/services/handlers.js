@@ -9,6 +9,7 @@ import {
   fetchRazorpayOrder,
   getRazorpayCredentials,
   issueEntitlementToken,
+  readClassIdNotes,
   verifyEntitlementToken,
   verifyRazorpayPaymentSignature,
   verifyRazorpayWebhookSignature,
@@ -37,27 +38,51 @@ async function settingsDoc() {
 
 export async function handleCreatePaymentOrder(rawBody) {
   const body = sanitizePayload(rawBody || {})
-  if (!isEmail(body.email)) return { ok: false, status: 400, error: 'Please enter a valid email address.' }
+  const cleanEmail = String(body.email || '').trim().toLowerCase()
+  if (!isEmail(cleanEmail)) return { ok: false, status: 400, error: 'Please enter a valid email address.' }
   const catalog = await getCatalog()
-  return createRazorpayGatewayOrder({
+  const order = await createRazorpayGatewayOrder({
     classIds: body.classIds,
     currency: body.currency || 'INR',
-    email: body.email,
+    email: cleanEmail,
     name: body.name,
     receipt: body.receipt,
     catalog,
   })
+  if (order.ok && order.orderId && isDbConnected()) {
+    await getCollection('payment_intents')
+      ?.updateOne(
+        { _id: order.orderId },
+        {
+          $setOnInsert: {
+            _id: order.orderId,
+            email: cleanEmail,
+            classIds: order.classIds,
+            currency: order.currency,
+            total: order.total,
+            amountSubunits: order.amount,
+            createdAt: new Date().toISOString(),
+          },
+        },
+        { upsert: true },
+      )
+      .catch(() => {})
+  }
+  return order
 }
 
 // Saves a paid order once (by Razorpay payment ID) and, the first time only, emails the
 // buyer a receipt and Kirti a notice. Also upgrades an earlier Failed attempt on the same
 // order to Paid. Returns { order, created }.
-async function savePaidOrder(doc) {
+async function savePaidOrder(doc, expectedEmail = '') {
   await ensureDb()
   const col = getCollection('orders')
   if (!col) return { order: doc, created: false, saved: false }
 
   const existing = await col.findOne({ $or: [{ id: doc.id }, { paymentId: doc.paymentId }] }, { projection: { _id: 0 } })
+  if (existing && expectedEmail && existing.email && existing.email.toLowerCase() !== expectedEmail.toLowerCase()) {
+    return { order: null, conflict: true, created: false, saved: false }
+  }
   let created = false
   let order = existing
   if (!existing) {
@@ -191,8 +216,6 @@ export async function handleVerifyPaymentOrder(rawBody) {
     razorpay_payment_id: rzpPaymentId,
     razorpay_signature: rzpSignature,
     intentToken,
-    classIds,
-    currency = 'INR',
     name = '',
     email = '',
     method = '',
@@ -202,40 +225,62 @@ export async function handleVerifyPaymentOrder(rawBody) {
     return { ok: false, status: 400, error: 'Missing Razorpay verification fields (order_id, payment_id, signature).' }
   }
 
+  const cleanBuyerEmail = String(email || '').trim().toLowerCase()
+  if (!isEmail(cleanBuyerEmail)) {
+    return { ok: false, status: 400, error: 'Please enter a valid email address.' }
+  }
+
   if (!verifyRazorpayPaymentSignature({ orderId: rzpOrderId, paymentId: rzpPaymentId, signature: rzpSignature })) {
     return { ok: false, status: 401, error: 'Payment signature verification failed.' }
   }
 
-  // The classes and amount must come from the server, never from the browser: first the
-  // server-signed intent, and if that is missing or expired, the order as Razorpay holds it.
-  // (Trusting the browser's list would let someone pay for one class and unlock them all.)
+  // The classes, currency and amount must come from the server, never from the browser: first
+  // the server-signed intent, and if that is missing or expired, the order as Razorpay holds it.
   const signed = intentToken ? verifySignedPayload(intentToken) : null
   const intent = signed?.kind === 'intent' ? signed : null
   if (intent && intent.rzpOrderId !== rzpOrderId) {
     return { ok: false, status: 400, error: 'Order reference mismatch during verification.' }
   }
+  if (intent?.email && intent.email.toLowerCase() !== cleanBuyerEmail) {
+    return { ok: false, status: 403, error: 'This payment order belongs to a different email address.' }
+  }
+
+  await ensureDb()
+  const dbIntent = isDbConnected() ? await getCollection('payment_intents')?.findOne({ _id: rzpOrderId }).catch(() => null) : null
+  if (dbIntent?.email && dbIntent.email.toLowerCase() !== cleanBuyerEmail) {
+    return { ok: false, status: 403, error: 'This payment order belongs to a different email address.' }
+  }
 
   let verifiedIds
   let verifiedCurrency
-  let paidTotal
+  let paidSubunits
   if (intent) {
     verifiedIds = intent.classIds
-    verifiedCurrency = intent.currency
-    paidTotal = intent.total
+    verifiedCurrency = String(intent.currency || 'INR').toUpperCase()
+    paidSubunits = Number(intent.amountSubunits ?? Math.round(Number(intent.total || 0) * 100))
   } else {
     const rzpOrder = await fetchRazorpayOrder(rzpOrderId)
     if (!rzpOrder) {
       return { ok: false, status: 502, error: 'Your payment went through, but we could not confirm it just now. Please write to us with your payment ID and we will open your classes.' }
     }
-    verifiedIds = String(rzpOrder.notes?.classIds || '').split(',').map((id) => id.trim()).filter(Boolean)
-    verifiedCurrency = rzpOrder.currency || 'INR'
-    paidTotal = Number(rzpOrder.amount || 0) / 100
+    const orderEmail = String(rzpOrder.notes?.customerEmail || dbIntent?.email || '').trim().toLowerCase()
+    if (orderEmail && orderEmail !== cleanBuyerEmail) {
+      return { ok: false, status: 403, error: 'This payment order belongs to a different email address.' }
+    }
+    const noteIds = readClassIdNotes(rzpOrder.notes)
+    verifiedIds = noteIds.length ? noteIds : dbIntent?.classIds || []
+    verifiedCurrency = String(rzpOrder.currency || 'INR').toUpperCase()
+    paidSubunits = rzpOrder.amount_paid !== undefined ? Number(rzpOrder.amount_paid) : Number(rzpOrder.amount || 0)
   }
 
   const catalog = await getCatalog()
   const pricing = computeServerOrderTotal(verifiedIds, verifiedCurrency, catalog)
   if (!pricing.ok) return pricing
-  if (Number.isFinite(paidTotal) && paidTotal > 0) pricing.total = paidTotal
+  const expectedSubunits = Number(intent?.amountSubunits ?? dbIntent?.amountSubunits ?? pricing.amountSubunits)
+  if (verifiedCurrency !== pricing.currency || !Number.isFinite(paidSubunits) || paidSubunits <= 0 || paidSubunits < expectedSubunits) {
+    return { ok: false, status: 402, error: 'Payment amount or currency does not match the order total.' }
+  }
+  pricing.total = Math.round(paidSubunits) / 100
   const { classIds: unlockedIds, bundleIds } = expandPurchasedClassIds(pricing.classIds, catalog)
 
   const doc = orderRecord({
@@ -243,14 +288,17 @@ export async function handleVerifyPaymentOrder(rawBody) {
     razorpayOrderId: rzpOrderId,
     paymentId: rzpPaymentId,
     name,
-    email,
+    email: cleanBuyerEmail,
     pricing,
     classIds: unlockedIds,
     bundleIds,
     method,
   })
 
-  const { order } = await savePaidOrder(doc)
+  const { order, conflict } = await savePaidOrder(doc, cleanBuyerEmail)
+  if (conflict || !order) {
+    return { ok: false, status: 403, error: 'This payment belongs to a different account.' }
+  }
 
   const accessToken = issueEntitlementToken({
     orderId: order.id,
@@ -381,23 +429,30 @@ export async function handlePaymentWebhook({ rawBodyString, parsedBody, signatur
 
   if (event.event === 'payment.captured' || event.event === 'order.paid') {
     const existing = await col.findOne(match)
+    const paidSubunits = Number(payment.amount || rzpOrder.amount_paid || 0)
+    const paidCurrency = String(payment.currency || rzpOrder.currency || 'INR').toUpperCase()
     if (existing) {
-      if (existing.status !== 'Paid' && existing.status !== 'Refunded') await col.updateOne({ id: existing.id }, { $set: { status: 'Paid', updatedAt: new Date().toISOString() } })
+      const existingSubunits = Math.round((Number(existing.total ?? existing.amount) || 0) * 100)
+      const amountOk = paidSubunits <= 0 || paidSubunits >= existingSubunits
+      const currencyOk = !existing.currency || String(existing.currency).toUpperCase() === paidCurrency
+      if (existing.status !== 'Paid' && existing.status !== 'Refunded' && amountOk && currencyOk) {
+        await col.updateOne({ id: existing.id }, { $set: { status: 'Paid', updatedAt: new Date().toISOString() } })
+      }
       return { ok: true, received: true }
     }
 
-    // No order yet: build it from the notes the server put on the Razorpay order
+    // No order yet: build it from the server's stored intent or notes on the Razorpay order
+    const dbIntent = rzpOrderId ? await getCollection('payment_intents')?.findOne({ _id: rzpOrderId }).catch(() => null) : null
     const notes = { ...(payment.notes || {}), ...(rzpOrder.notes || {}) }
-    const ids = String(notes.classIds || '')
-      .split(',')
-      .map((id) => id.trim())
-      .filter(Boolean)
-    const currency = String(payment.currency || rzpOrder.currency || 'INR').toUpperCase()
+    const ids = dbIntent?.classIds?.length ? dbIntent.classIds : readClassIdNotes(notes)
+    const currency = String(payment.currency || rzpOrder.currency || dbIntent?.currency || 'INR').toUpperCase()
     const catalog = await getCatalog()
     const pricing = computeServerOrderTotal(ids, currency, catalog)
-    if (!pricing.ok || !paymentId) return { ok: true, received: true, note: 'Order could not be rebuilt from notes.' }
-    const paid = Number(payment.amount || rzpOrder.amount_paid || 0) / 100
-    if (paid > 0) pricing.total = paid
+    const expectedSubunits = Number(dbIntent?.amountSubunits ?? pricing.amountSubunits ?? 0)
+    if (!pricing.ok || !paymentId || currency !== pricing.currency || paidSubunits < expectedSubunits) {
+      return { ok: true, received: true, note: 'Order could not be confirmed from notes or paid amount.' }
+    }
+    pricing.total = Math.round(paidSubunits) / 100
     const { classIds: unlockedIds, bundleIds } = expandPurchasedClassIds(pricing.classIds, catalog)
 
     await savePaidOrder(
@@ -406,7 +461,7 @@ export async function handlePaymentWebhook({ rawBodyString, parsedBody, signatur
         razorpayOrderId: rzpOrderId,
         paymentId,
         name: notes.customerName,
-        email: notes.customerEmail || payment.email,
+        email: dbIntent?.email || notes.customerEmail || payment.email,
         pricing,
         classIds: unlockedIds,
         bundleIds,
@@ -467,20 +522,6 @@ export async function handleGetStreamUrl(rawBody, { isAdmin = false, buyerEmail 
       classIds: classId,
     })
     dbVerified = Boolean(sessionOrder)
-  }
-
-  // A buyer without a token (older purchase) is checked against a real, paid Razorpay order
-  if (!isAdmin && !tokenCheck.valid && !dbVerified && body.orderId && body.email) {
-    await ensureDb()
-    const match = await getCollection('orders')?.findOne({
-      id: String(body.orderId).trim(),
-      email: String(body.email).trim().toLowerCase(),
-      status: 'Paid',
-      mode: 'razorpay',
-      paymentId: /^pay_/,
-      classIds: classId,
-    })
-    dbVerified = Boolean(match)
   }
 
   // A lesson or timed preview Kirti enabled, in a published class, plays in preview mode for anyone

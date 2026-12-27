@@ -116,6 +116,8 @@ function mapLiveClass(doc, base = {}, reviews = []) {
     hasPreview: isBundle ? false : Boolean(previewSeconds > 0 || doc.previewVideo || base.previewUrl || (doc.lessons || []).some((l) => l.preview)),
     previewLength: !isBundle && previewSeconds > 0 ? previewLength : '',
     videoUrl: '',
+    seoTitle: doc.seoTitle || base.seoTitle || '',
+    seoDescription: doc.seoDescription || base.seoDescription || '',
     sample,
   }
 }
@@ -197,6 +199,8 @@ function mapWritingDocs(docs, articles) {
         .map((p) => p.trim())
         .filter(Boolean),
       date: doc.date || '',
+      seoTitle: doc.seoTitle || base.seoTitle || '',
+      seoDescription: doc.seoDescription || base.seoDescription || '',
       sample: isSample(doc),
     }
   })
@@ -249,7 +253,7 @@ export function useLiveArticles(articles) {
   }, [articles])
 
   void tick
-  return articles
+  return { ...articles, loading: !fetchedArticlesOnce }
 }
 
 export function overlayVoices(voices) {

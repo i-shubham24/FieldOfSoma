@@ -14,15 +14,16 @@ import { articleSeo } from '../content/seo'
 
 // One piece of writing at its own address, so it can be shared and found in search.
 export default function Article() {
-  useLiveArticles(articles)
+  const liveArticles = useLiveArticles(articles)
   const { id } = useParams()
   const list = [articles.featured, ...articles.list].filter(Boolean)
   const index = list.findIndex((item) => item.id === id)
   const article = list[index]
-  const next = article ? list[(index + 1) % list.length] : null
+  const next = article && list.length > 1 ? list[(index + 1) % list.length] : null
+  const stillLoading = !article && liveArticles?.loading
 
   useTitle({
-    ...(article ? articleSeo(article) : { title: 'Page not found' }),
+    ...(article ? articleSeo(article) : { title: stillLoading ? 'Loading article' : 'Page not found' }),
     breadcrumbs: article
       ? [
           { name: 'Writing', path: '/articles' },
@@ -41,6 +42,16 @@ export default function Article() {
       : undefined,
     noindex: !article,
   })
+
+  if (stillLoading) {
+    return (
+      <section className={`${PAGE_TOP} pb-28 md:pb-40`}>
+        <div className="shell">
+          <div className="mx-auto max-w-2xl text-sm text-soma-clay-deep">Opening piece…</div>
+        </div>
+      </section>
+    )
+  }
 
   if (!article) return <NotFound />
 
@@ -82,13 +93,13 @@ export default function Article() {
         ) : null}
 
         <Reveal className="mx-auto mt-14 max-w-2xl space-y-6 text-[1.125rem] leading-[1.8] font-light text-soma-ink/90">
-          {article.paragraphs.map((paragraph) => (
-            <p key={paragraph}>{paragraph}</p>
+          {article.paragraphs.map((paragraph, i) => (
+            <p key={`${i}-${paragraph.slice(0, 24)}`}>{paragraph}</p>
           ))}
         </Reveal>
 
         <div className="mx-auto mt-20 flex max-w-2xl flex-col gap-6 border-t border-soma-sand pt-10 sm:flex-row sm:items-center sm:justify-between">
-          <TextLink to={`/articles/${next.id}`}>Next: {next.title}</TextLink>
+          {next && next.id !== article.id ? <TextLink to={`/articles/${next.id}`}>Next: {next.title}</TextLink> : <TextLink to="/articles">All writing</TextLink>}
           <TextLink to="/articles#field-notes">Get Field Notes</TextLink>
         </div>
       </div>

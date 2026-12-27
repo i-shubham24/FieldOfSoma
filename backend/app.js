@@ -76,7 +76,7 @@ export async function buildApp() {
     done(null, body),
   )
   app.addContentTypeParser(
-    ['audio/mpeg', 'audio/mp3', 'audio/wav', 'audio/x-wav', 'audio/mp4', 'audio/x-m4a', 'audio/ogg', 'audio/webm'],
+    ['audio/mpeg', 'audio/mp3', 'audio/x-mpeg', 'audio/wav', 'audio/x-wav', 'audio/wave', 'audio/mp4', 'audio/x-m4a', 'audio/aac', 'audio/ogg', 'audio/webm', 'audio/flac', 'application/octet-stream'],
     { parseAs: 'buffer', bodyLimit: 15 * 1024 * 1024 },
     (request, body, done) => done(null, body),
   )
