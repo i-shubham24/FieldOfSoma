@@ -268,6 +268,7 @@ const adminClasses = sampleClassItems.map((item) => {
     sold: stats.sold,
     revenue: stats.sold * priceValue(item.price),
     imageId: photoIdFor(item.image),
+    landscapeImageId: item.landscapeImage ? photoIdFor(item.landscapeImage) : null,
     overview: item.overview ?? [],
     whatYouWillLearn: item.whatYouWillLearn ?? [],
     requirements: item.requirements ?? [],

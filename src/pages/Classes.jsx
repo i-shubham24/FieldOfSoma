@@ -120,6 +120,7 @@ function CinemaSection({ item, isPurchased, inCart, onAddToCart, onPreview, onPl
   const isBundle = item.kind === 'bundle'
   const bundleCount = (item.bundleClassIds || []).length
   const interactiveMedia = !isBundle && (isPurchased || item.hasPreview)
+  const media = item.landscapeImage || item.image
 
   return (
     <section className="min-h-[85vh] md:min-h-screen border-b border-soma-sand/70 flex items-center py-16 md:py-24">
@@ -129,9 +130,9 @@ function CinemaSection({ item, isPurchased, inCart, onAddToCart, onPreview, onPl
           <div className="lg:col-span-6">
             <div className="relative aspect-[16/10] overflow-hidden bg-soma-sand border border-soma-sand shadow-sm group">
               <img
-                src={item.image.src}
-                srcSet={item.image.srcSet}
-                alt={item.image.alt || item.title}
+                src={media.src}
+                srcSet={media.srcSet}
+                alt={media.alt || item.title}
                 className={`h-full w-full object-cover ${interactiveMedia ? 'transition-transform duration-700 ease-soma group-hover:scale-105' : ''}`}
                 loading="lazy"
               />

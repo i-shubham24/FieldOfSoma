@@ -68,6 +68,8 @@ function mapLiveClass(doc, base = {}, reviews = []) {
   const original = Number(doc.originalValue) || 0
   const previewSeconds = isBundle ? 0 : parsePreviewSeconds(doc)
   const previewLength = isBundle ? '' : doc.previewLength || formatPreviewTimerLabel(previewSeconds)
+  const portraitImage = photoFor(doc.imageId) || (doc.image?.src ? doc.image : null) || base.image || images.kirtiContemplationLeaves
+  const landscapeImage = photoFor(doc.landscapeImageId) || (doc.landscapeImage?.src ? doc.landscapeImage : null) || base.landscapeImage || portraitImage
   return {
     ...base,
     id: doc.id,
@@ -86,7 +88,8 @@ function mapLiveClass(doc, base = {}, reviews = []) {
     ratingCount: own.length,
     studentsCount: null,
     lastUpdated: monthYear(doc.updatedAt) || base.lastUpdated || '',
-    image: photoFor(doc.imageId) || (doc.image?.src ? doc.image : null) || base.image || images.kirtiContemplationLeaves,
+    image: portraitImage,
+    landscapeImage,
     overview: doc.overview?.length ? doc.overview : base.overview || [],
     whatYouWillLearn: doc.whatYouWillLearn?.length ? doc.whatYouWillLearn : base.whatYouWillLearn || [],
     requirements: doc.requirements?.length ? doc.requirements : base.requirements || [],

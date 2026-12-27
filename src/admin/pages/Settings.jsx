@@ -497,7 +497,7 @@ export default function Settings() {
         </Card>
 
         {/* Sticky Save Bar */}
-        <div className="sticky bottom-0 z-10 -mx-1 flex flex-wrap items-center gap-3 border-t border-[#E4DCCF] bg-soma-paper/95 px-1 py-3 backdrop-blur">
+        <div className="sticky bottom-0 z-10 flex flex-wrap items-center gap-3 border-t border-[#E4DCCF] bg-soma-paper/95 py-3 backdrop-blur">
           <button type="submit" className={button.primary}>
             Save changes
           </button>

@@ -84,10 +84,12 @@ function embedFor(url) {
   return { type: 'video', src: url }
 }
 
+const coverSrc = (course) => (course?.landscapeImage || course?.image)?.src || ''
+
 function StreamLoading({ course, message = 'Loading player...' }) {
   return (
     <>
-      <img src={course.image.src} alt="" className="absolute inset-0 h-full w-full object-cover opacity-30 blur-xs" />
+      <img src={coverSrc(course)} alt="" className="absolute inset-0 h-full w-full object-cover opacity-30 blur-xs" />
       <div className="relative z-10 flex h-full flex-col items-center justify-center gap-4 px-6 text-center">
         <span
           aria-hidden="true"
@@ -240,7 +242,7 @@ function Player({ url, course, waiting, maxSeconds = 0, onTimeUpdate, onLimitRea
   return (
     <>
       <img
-        src={course.image.src}
+        src={coverSrc(course)}
         alt=""
         className="absolute inset-0 h-full w-full object-cover opacity-40 blur-xs"
       />
@@ -355,7 +357,7 @@ export function VideoPreviewModal({ course, lesson, onClose }) {
               <StreamLoading course={course} message="Loading preview..." />
             ) : previewEnded ? (
               <>
-                <img src={course.image.src} alt="" className="absolute inset-0 h-full w-full object-cover opacity-25 blur-sm" />
+                <img src={coverSrc(course)} alt="" className="absolute inset-0 h-full w-full object-cover opacity-25 blur-sm" />
                 <div className="relative z-10 flex h-full flex-col items-center justify-center bg-black/70 px-6 py-6 text-center backdrop-blur-xs">
                   <div className="flex h-12 w-12 items-center justify-center border border-white/30 bg-white/10">
                     <LockSimpleIcon size={22} className="text-white" aria-hidden="true" />
@@ -391,7 +393,7 @@ export function VideoPreviewModal({ course, lesson, onClose }) {
               </>
             ) : !course.hasPreview && !course.previewUrl ? (
               <>
-                <img src={course.image.src} alt="" className="absolute inset-0 h-full w-full object-cover opacity-30 blur-xs" />
+                <img src={coverSrc(course)} alt="" className="absolute inset-0 h-full w-full object-cover opacity-30 blur-xs" />
                 <div className="relative z-10 flex h-full flex-col items-center justify-center bg-black/65 px-6 text-center">
                   <div className="flex h-12 w-12 items-center justify-center border border-white/30 bg-white/10">
                     <LockSimpleIcon size={22} className="text-white" aria-hidden="true" />

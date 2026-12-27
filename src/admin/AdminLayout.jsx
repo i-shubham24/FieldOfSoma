@@ -353,7 +353,7 @@ export default function AdminLayout() {
   }
 
   return (
-    <div className="min-h-dvh bg-soma-paper font-sans text-soma-ink lg:flex">
+    <div className="min-h-dvh overflow-x-clip bg-soma-paper font-sans text-soma-ink lg:flex">
       {/* Phones and tablets: a slim bar with the menu button */}
       <div className="sticky top-0 z-30 flex items-center justify-between border-b border-[#E4DCCF] bg-[#F3EEE6] px-4 py-1.5 lg:hidden">
         <Link to="/admin" className="flex min-h-11 items-center">

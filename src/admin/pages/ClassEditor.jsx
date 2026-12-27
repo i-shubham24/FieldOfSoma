@@ -76,6 +76,7 @@ const BLANK = {
   originalValue: 0,
   status: 'Draft',
   imageId: null,
+  landscapeImageId: null,
   video: null,
   previewSeconds: 60,
   timeline: [],
@@ -119,6 +120,7 @@ function toForm(source, isBundle = false) {
     was: source.originalValue ? String(source.originalValue) : '',
     status: source.status,
     imageId: source.imageId ?? null,
+    landscapeImageId: source.landscapeImageId ?? null,
     video,
     previewSeconds,
     timeline,
@@ -151,6 +153,7 @@ function fromForm(form, isBundle = false) {
     originalValue: Number(form.was) || 0,
     status: form.status,
     imageId: form.imageId,
+    landscapeImageId: form.landscapeImageId ?? null,
     video: isBundle ? null : form.video,
     previewVideo: null,
     previewSeconds,
@@ -683,8 +686,28 @@ function Editor({ id }) {
         </div>
 
         <div className="flex min-w-0 flex-[1_1_300px] flex-col gap-5">
-          <Section title="Cover photo">
-            <PhotoPicker value={form.imageId} onChange={(photoId) => update('imageId', photoId)} />
+          <Section
+            title="Cover photos"
+            hint="Portrait fits the classes grid; optional landscape fills wide and full-screen views."
+          >
+            <div className="flex flex-col gap-2">
+              <p className={label}>Portrait cover (grid)</p>
+              <PhotoPicker
+                value={form.imageId}
+                previewRatio="aspect-[4/5] max-w-[13rem]"
+                onChange={(photoId) => update('imageId', photoId)}
+              />
+              <p className="text-[0.75rem] text-soma-clay-deep">Used on the Recorded Classes grid and as the default cover.</p>
+            </div>
+            <div className="flex flex-col gap-2 border-t border-[#EDE6DA] pt-4">
+              <p className={label}>Landscape cover (full-screen views)</p>
+              <PhotoPicker
+                value={form.landscapeImageId}
+                previewRatio="aspect-[16/10]"
+                onChange={(photoId) => update('landscapeImageId', photoId)}
+              />
+              <p className="text-[0.75rem] text-soma-clay-deep">Optional. Used in Full View mode, class page player box and loading screens.</p>
+            </div>
           </Section>
 
           <Section title="Price">

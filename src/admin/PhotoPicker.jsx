@@ -165,7 +165,7 @@ function PickerDialog({ value, onPick, onClose }) {
 }
 
 // The chosen photo, with buttons to change or remove it.
-export default function PhotoPicker({ value, onChange, round = false, allowRemove = true }) {
+export default function PhotoPicker({ value, onChange, round = false, allowRemove = true, previewRatio = 'aspect-[16/10]' }) {
   const { data } = useAdminData()
   const [open, setOpen] = useState(false)
   const photo = findPhoto(data, value)
@@ -178,7 +178,7 @@ export default function PhotoPicker({ value, onChange, round = false, allowRemov
           round
             ? 'h-28 w-28 rounded-[50%]'
             : photo
-              ? 'aspect-[16/10] w-full rounded-[2px]'
+              ? `${previewRatio} w-full rounded-[2px]`
               : 'h-28 w-full rounded-[2px] border border-dashed border-[#D8CFC1]'
         }
       />

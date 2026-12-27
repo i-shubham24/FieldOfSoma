@@ -223,12 +223,13 @@ const CLASS_TITLE_MAP = {
 export const classSeo = (course) => {
   const shortTitle = CLASS_TITLE_MAP[course.id] || `${course.title} Class`
   const rawDesc = `${course.subtitle} Guided ${course.practiceName} online video class by Kirti Verma at Field of Soma.`
+  const socialImage = course.landscapeImage || course.image
   return {
     path: `/classes/${course.id}`,
     title: shortTitle,
     description: formatMetaDescription(rawDesc),
-    image: course.image?.src,
-    imageAlt: course.image?.alt,
+    image: socialImage?.src,
+    imageAlt: socialImage?.alt,
     schema: getFullSchemasForRoute(`/classes/${course.id}`),
   }
 }

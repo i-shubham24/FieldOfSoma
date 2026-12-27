@@ -61,6 +61,7 @@ function BuyBox({ course, owned, onPreview, onPlay }) {
   const original = priceValue(course.originalPrice)
   const off = original > price ? Math.round((1 - price / original) * 100) : 0
   const isBundle = course.kind === 'bundle'
+  const media = course.landscapeImage || course.image
 
   return (
     <div className="border border-soma-sand bg-soma-paper p-6 shadow-sm sm:p-8">
@@ -72,8 +73,8 @@ function BuyBox({ course, owned, onPreview, onPlay }) {
           className="group relative block aspect-video w-full cursor-pointer overflow-hidden bg-soma-sand"
         >
           <img
-            src={course.image.src}
-            srcSet={course.image.srcSet}
+            src={media.src}
+            srcSet={media.srcSet}
             sizes="(min-width: 1024px) 26rem, 100vw"
             alt=""
             className="photo h-full w-full object-cover transition-transform duration-700 group-hover:scale-105"
@@ -90,8 +91,8 @@ function BuyBox({ course, owned, onPreview, onPlay }) {
       ) : (
         <div className="relative aspect-video w-full overflow-hidden bg-soma-sand">
           <img
-            src={course.image.src}
-            srcSet={course.image.srcSet}
+            src={media.src}
+            srcSet={media.srcSet}
             sizes="(min-width: 1024px) 26rem, 100vw"
             alt=""
             className="photo h-full w-full object-cover"
@@ -291,7 +292,7 @@ export default function ClassDetail() {
                         return (
                           <li key={child.id} className="flex flex-wrap items-center gap-4 py-4">
                             <Link to={`/classes/${child.id}`} className="block h-16 w-24 shrink-0 overflow-hidden bg-soma-sand" tabIndex={-1}>
-                              <img src={child.image?.src} alt="" className="photo h-full w-full object-cover" />
+                              <img src={(child.landscapeImage || child.image)?.src} alt="" className="photo h-full w-full object-cover" />
                             </Link>
                             <div className="min-w-0 flex-1">
                               <Link to={`/classes/${child.id}`} className="font-display text-lg text-soma-ink hover:text-soma-moss">

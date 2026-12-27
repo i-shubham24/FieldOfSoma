@@ -9,7 +9,7 @@ const reviewLimiter = createRateLimiter({ bucket: 'reviews', maxRequests: 3, win
 const cacheFor = (reply, seconds) => reply.header('Cache-Control', `public, s-maxage=${seconds}, stale-while-revalidate=600`)
 
 async function photoMapFor(docs = []) {
-  const imageIds = docs.map((d) => d?.imageId).filter(Boolean)
+  const imageIds = [...new Set(docs.flatMap((d) => [d?.imageId, d?.landscapeImageId]).filter(Boolean))]
   if (!imageIds.length) return new Map()
   const uploaded = (await getCollection('photos')?.find({ id: { $in: imageIds } }, { projection: { _id: 0, id: 1, src: 1, alt: 1 } }).toArray()) || []
   return new Map(uploaded.filter((p) => p.src).map((p) => [p.id, { src: p.src, alt: p.alt || '' }]))
@@ -26,6 +26,7 @@ export default async function contentRoutes(fastify) {
     return visible.map((doc) => ({
       ...toPublicClassDoc(doc),
       ...(doc.imageId && photoMap.has(doc.imageId) ? { image: photoMap.get(doc.imageId) } : {}),
+      ...(doc.landscapeImageId && photoMap.has(doc.landscapeImageId) ? { landscapeImage: photoMap.get(doc.landscapeImageId) } : {}),
     }))
   })
 
