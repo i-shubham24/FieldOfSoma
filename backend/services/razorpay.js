@@ -167,6 +167,7 @@ export async function createRazorpayGatewayOrder({ classIds, currency = 'INR', e
 
   const response = await fetch('https://api.razorpay.com/v1/orders', {
     method: 'POST',
+    signal: AbortSignal.timeout(15_000),
     headers: {
       Authorization: `Basic ${auth}`,
       'Content-Type': 'application/json',
@@ -227,6 +228,7 @@ export async function fetchRazorpayOrder(orderId) {
   if (!configured || !/^order_[A-Za-z0-9]+$/.test(String(orderId || ''))) return null
   const auth = Buffer.from(`${keyId}:${keySecret}`).toString('base64')
   const response = await fetch(`https://api.razorpay.com/v1/orders/${orderId}`, {
+    signal: AbortSignal.timeout(15_000),
     headers: { Authorization: `Basic ${auth}` },
   }).catch(() => null)
   if (!response?.ok) return null
@@ -330,6 +332,7 @@ export async function refundRazorpayPayment(paymentId) {
   const auth = Buffer.from(`${keyId}:${keySecret}`).toString('base64')
   const response = await fetch(`https://api.razorpay.com/v1/payments/${paymentId}/refund`, {
     method: 'POST',
+    signal: AbortSignal.timeout(15_000),
     headers: { Authorization: `Basic ${auth}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ speed: 'normal' }),
   })

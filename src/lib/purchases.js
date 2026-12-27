@@ -12,6 +12,7 @@ const ACCOUNT_EVENT = 'soma_account_changed'
 
 let accountState = { checked: false, authenticated: false, user: null }
 let sessionFetch = null
+let memoryAccessTokens = {}
 
 const read = (key, fallback = []) => {
   try {
@@ -45,33 +46,31 @@ export function getOrder(id) {
 }
 
 export function getAccessTokens() {
-  const data = read(TOKENS_KEY, {})
-  return data && !Array.isArray(data) ? data : {}
+  return memoryAccessTokens
 }
 
 export function getAccessTokenForClass(classId) {
-  const tokens = getAccessTokens()
-  if (tokens[classId]) return tokens[classId]
+  if (memoryAccessTokens[classId]) return memoryAccessTokens[classId]
   const matchingOrder = getOrders().find(
     (order) => order.accessToken && Array.isArray(order.classIds) && order.classIds.includes(classId),
   )
   return matchingOrder?.accessToken || ''
 }
 
-// Saves a paid order, unlocks its classes in the UI, and stores its signed server entitlement token.
-// Signing in again on the same device replaces the order rather than adding it twice.
+// Saves a paid order in UI state and keeps its signed server entitlement token in memory only
+// (never in localStorage; cross-reload playback uses the HttpOnly soma_buyer session cookie).
 export function recordOrder(order) {
   if (!Array.isArray(order.classIds)) order = { ...order, classIds: (order.items || []).map((item) => item.id).filter(Boolean) }
-  write(ORDERS_KEY, [order, ...getOrders().filter((o) => o.id !== order.id)])
+  const { accessToken = '', ...storedOrder } = order
+  write(ORDERS_KEY, [storedOrder, ...getOrders().filter((o) => o.id !== order.id)])
   const owned = getPurchasedClasses()
   write(PURCHASES_KEY, [...owned, ...order.classIds.filter((id) => !owned.includes(id))])
-  if (order.accessToken) {
-    const tokens = getAccessTokens()
-    const nextTokens = { ...tokens }
+  if (accessToken) {
+    const nextTokens = { ...memoryAccessTokens }
     for (const id of order.classIds) {
-      nextTokens[id] = order.accessToken
+      nextTokens[id] = accessToken
     }
-    write(TOKENS_KEY, nextTokens)
+    memoryAccessTokens = nextTokens
   }
   window.dispatchEvent(new Event(EVENT))
 }
@@ -80,11 +79,12 @@ export function syncServerOrders(orders = [], email = '') {
   const prevUser = read(USER_KEY, null)
   const switchedAccount = Boolean(prevUser?.email && email && prevUser.email !== email)
   const baseOrders = switchedAccount ? [] : getOrders()
-  const mergedOrders = [...orders, ...baseOrders.filter((o) => !orders.some((n) => n.id === o.id))]
+  const sanitizedOrders = orders.map(({ accessToken: _tok, ...rest }) => rest)
+  const mergedOrders = [...sanitizedOrders, ...baseOrders.filter((o) => !sanitizedOrders.some((n) => n.id === o.id))]
   write(ORDERS_KEY, mergedOrders)
   const nextOwned = [...new Set(mergedOrders.flatMap((o) => o.classIds || []))]
   write(PURCHASES_KEY, nextOwned)
-  const nextTokens = switchedAccount ? {} : { ...getAccessTokens() }
+  const nextTokens = switchedAccount ? {} : { ...memoryAccessTokens }
   for (const order of orders) {
     if (order.accessToken) {
       for (const id of order.classIds || []) {
@@ -92,7 +92,7 @@ export function syncServerOrders(orders = [], email = '') {
       }
     }
   }
-  write(TOKENS_KEY, nextTokens)
+  memoryAccessTokens = nextTokens
   window.dispatchEvent(new Event(EVENT))
 }
 
@@ -145,7 +145,12 @@ export async function logoutBuyer() {
   }
   write(ORDERS_KEY, [])
   write(PURCHASES_KEY, [])
-  write(TOKENS_KEY, {})
+  try {
+    localStorage.removeItem(TOKENS_KEY)
+  } catch {
+    // ignore
+  }
+  memoryAccessTokens = {}
   write(USER_KEY, null)
   accountState = { checked: true, authenticated: false, user: null }
   sessionFetch = null

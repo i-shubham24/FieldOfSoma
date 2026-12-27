@@ -55,7 +55,18 @@ export async function buildApp() {
     bodyLimit: 1024 * 1024,
     logger: {
       level: isProduction() ? 'info' : 'warn',
-      redact: ['req.headers.authorization', 'req.headers.cookie', 'body.password', 'body.code'],
+      redact: [
+        'req.headers.authorization',
+        'req.headers.cookie',
+        'req.headers["x-razorpay-signature"]',
+        'req.headers["x-cal-signature-256"]',
+        'body.password',
+        'body.newPassword',
+        'body.code',
+        'body.intentToken',
+        'body.accessToken',
+        'body.razorpay_signature',
+      ],
     },
   })
 
