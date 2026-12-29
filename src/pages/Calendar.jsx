@@ -383,6 +383,21 @@ function Week({ onSelectClass }) {
   )
 }
 
+function bookingEmbedSrc(url) {
+  if (!url) return ''
+  try {
+    const parsed = new URL(url)
+    const host = parsed.hostname.replace(/^www\./, '').toLowerCase()
+    if (host === 'cal.com' || host.endsWith('.cal.com')) {
+      if (!parsed.searchParams.has('embed')) parsed.searchParams.set('embed', 'true')
+      if (!parsed.searchParams.has('theme')) parsed.searchParams.set('theme', 'light')
+    }
+    return parsed.toString()
+  } catch {
+    return url
+  }
+}
+
 function Request({ bookingUrl }) {
   const { heading, body, bookingBody, image } = calendar.request
 
@@ -412,7 +427,7 @@ function Request({ bookingUrl }) {
           <div className="lg:col-span-7">
             {bookingUrl ? (
               <iframe
-                src={bookingUrl}
+                src={bookingEmbedSrc(bookingUrl)}
                 title="Book a time with Kirti Verma"
                 loading="lazy"
                 className="h-[44rem] w-full border border-soma-sand bg-soma-paper"
